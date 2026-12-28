@@ -1,0 +1,96 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+// Secrets come from local.properties (on a PC) or environment variables
+// (GitHub Secrets). They are never written in the code.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun secret(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
+
+val keystoreFile = secret("FILEBOX_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+
+android {
+    namespace = "shop.fileboxbd.autobackup"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "shop.fileboxbd.autobackup"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 2
+        versionName = "0.0.2-stage0"
+        buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
+        buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
+    }
+
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = secret("FILEBOX_KEYSTORE_PASSWORD")
+                keyAlias = secret("FILEBOX_KEY_ALIAS")
+                keyPassword = secret("FILEBOX_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Without a keystore the release APK stays unsigned; it is signed afterwards.
+            signingConfig = if (keystoreFile != null) signingConfigs.getByName("release") else null
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = false } // keeps .so files uncompressed and 16 KB aligned
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    testImplementation(libs.junit)
+}

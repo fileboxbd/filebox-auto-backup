@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>নতুন ফোনে আনা</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1A1A1A;text-decoration:none}a:hover{color:#8E0114}
+button,input{font-family:inherit}button{cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#F4F3F3;font-family:'Inter','Hind Siliguri',system-ui,sans-serif;color:#1A1A1A;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0;box-sizing:border-box;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px">
+  <div style="height:44px;flex:none;display:flex;align-items:center;gap:10px">
+    <a href="Login.dc.html" aria-label="পেছনে যান" style="width:44px;height:44px;border-radius:14px;background:#FFFFFF;color:#1A1A1A;display:grid;place-items:center"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 style="margin:0;flex:1;font-size:20px;font-weight:700;line-height:1.4">নতুন ফোনে সব আনুন</h1>
+    
+  </div>
+  <section style="background:#C8021C;color:#FFFFFF;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:4px">
+    <span style="font-size:15.5px;font-weight:600;line-height:1.45">আগের ফোনের ব্যাকআপ পাওয়া গেছে</span>
+    <strong style="font-size:34px;font-weight:700;line-height:1.35">১২,৪৮০টি ফাইল</strong>
+    <span style="font-size:15.5px;line-height:1.5">৪৩ GB, শেষ ব্যাকআপ গত রাত ২:১০</span>
+  </section>
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 style="margin:0;font-size:16px;font-weight:700;line-height:1.45">কোথা থেকে আনবেন?</h2>
+    <div role="radiogroup" aria-label="কোথা থেকে আনবেন" style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+      <sc-for list="{{ src }}" as="s" hint-placeholder-count="2">
+        <button type="button" role="radio" aria-checked="{{ s.on }}" onClick="{{ s.pick }}" style="border:2px solid {{ s.line }};border-radius:18px;background:#FFFFFF;padding:12px 14px;display:flex;flex-direction:column;gap:2px;text-align:left;color:#1A1A1A;line-height:1.45"><span style="font-size:16.5px;font-weight:700">{{ s.name }}</span><span style="font-size:13.5px;color:#5F5A5B">{{ s.sub }}</span></button>
+      </sc-for>
+    </div>
+  </section>
+  <section style="background:#FFFFFF;border-radius:20px;padding:14px 16px;display:flex;flex-direction:column">
+    <h2 style="margin:0 0 8px;font-size:16px;font-weight:700;line-height:1.45">যে ক্রমে আসবে</h2>
+    <ol style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column">
+      <li style="display:flex;gap:14px"><span style="display:flex;flex-direction:column;align-items:center;flex:none"><span style="width:32px;height:32px;border-radius:10px;background:#C8021C;color:#FFFFFF;display:grid;place-items:center;font-size:16px;font-weight:700;line-height:1">১</span><span aria-hidden="true" style="flex:1;width:3px;background:#F3C2C9"></span></span><span style="flex:1;display:flex;flex-direction:column;padding-bottom:16px;line-height:1.5"><span style="font-size:16px;font-weight:700">জরুরি কাগজ আর গত ৩০ দিনের ছবি</span><span style="font-size:14px;color:#5F5A5B">২.১ GB, যাতে ফোন আজই কাজে লাগে</span></span></li>
+      <li style="display:flex;gap:14px"><span style="width:32px;height:32px;border-radius:10px;background:#F6D3D7;color:#8E0114;display:grid;place-items:center;font-size:16px;font-weight:700;line-height:1;flex:none">২</span><span style="flex:1;display:flex;flex-direction:column;line-height:1.5"><span style="font-size:16px;font-weight:700">বাকি সব</span><span style="font-size:14px;color:#5F5A5B">৪০.৯ GB, Wi-Fi পেলে পেছনে চলতে থাকবে</span></span></li>
+    </ol>
+  </section>
+  <section style="background:#FFFFFF;border-radius:20px;padding:12px 16px;display:flex;align-items:center;gap:12px">
+    <span style="flex:1;display:flex;flex-direction:column;line-height:1.5"><span style="font-size:16px;font-weight:700">আপাতত শুধু ছোট ছবি</span><span style="font-size:14px;color:#5F5A5B">চাপ দিলে আসলটা নামবে, ফোনে জায়গা বাঁচবে</span></span>
+    <button type="button" role="switch" aria-checked="{{ small }}" aria-label="আপাতত শুধু ছোট ছবি" onClick="{{ flip }}" style="width:56px;height:44px;border:0;background:transparent;padding:6px 0;flex:none"><span style="display:flex;justify-content:{{ pos }};box-sizing:border-box;width:56px;height:32px;border-radius:16px;padding:4px;background:{{ bg }}"><span style="width:24px;height:24px;border-radius:50%;background:#FFFFFF"></span></span></button>
+  </section>
+  <a href="ChatRestore.dc.html" style="background:#FFE9C7;border-radius:20px;padding:13px 16px;display:flex;align-items:center;gap:12px">
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7A4200" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 4a8 8 0 0 0-6.9 12L4 20l4.2-1A8 8 0 1 0 12 4z"/></svg>
+    <span style="flex:1;display:flex;flex-direction:column;line-height:1.5"><span style="font-size:16px;font-weight:700">WhatsApp চ্যাট আগে ফেরত আনুন</span><span style="font-size:14px;color:#4A3110">নতুন ফোনে WhatsApp খোলার আগেই</span></span>
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7A4200" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M9 5l7 7-7 7"/></svg>
+  </a>
+  <p style="margin:auto 0 0;font-size:14px;line-height:1.5;color:#5F5A5B;text-align:center">ফোল্ডারগুলো আগের মতোই সাজানো থাকবে</p>
+  <button type="button"  style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#C8021C;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;height:56px;font-size:18px;font-weight:700">আনা শুরু করুন</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { src: 'tg', small: true };
+  renderVals() {
+    const { src, small } = this.state;
+    return {
+      src: [['tg', 'Telegram', 'নেট থেকে নামবে'], ['sd', 'SD কার্ড', 'দ্রুত, নেট লাগে না']].map(([id, name, sub]) => ({
+        name, sub, on: id === src, line: id === src ? '#C8021C' : '#FFFFFF', pick: () => this.setState({ src: id })
+      })),
+      small, pos: small ? 'flex-end' : 'flex-start', bg: small ? '#006A42' : '#8C8587',
+      flip: () => this.setState({ small: !small })
+    };
+  }
+}
+</script>
+</body>
+</html>

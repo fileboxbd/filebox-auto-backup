@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>জায়গা খালি</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1A1A1A;text-decoration:none}a:hover{color:#8E0114}
+button,input{font-family:inherit}button{cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#F4F3F3;font-family:'Inter','Hind Siliguri',system-ui,sans-serif;color:#1A1A1A;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0;box-sizing:border-box;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px">
+  <div style="height:44px;flex:none;display:flex;align-items:center;gap:10px">
+    <a href="Main.dc.html" aria-label="পেছনে যান" style="width:44px;height:44px;border-radius:14px;background:#FFFFFF;color:#1A1A1A;display:grid;place-items:center"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 style="margin:0;flex:1;font-size:20px;font-weight:700;line-height:1.4">ফোনের জায়গা খালি</h1>
+    
+  </div>
+  <section style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">
+    <span style="font-size:15.5px;font-weight:600;line-height:1.45;color:#4A4546">এখন খালি ৯ GB, মোছার পর হবে</span>
+    <strong style="font-size:46px;font-weight:700;line-height:1.25;color:#006A42">{{ after }}</strong>
+    <div aria-hidden="true" style="height:26px;border-radius:8px;background:#E2F0E9;display:flex;overflow:hidden"><div style="width:{{ keepW }};background:#1A1A1A"></div><div style="width:{{ goW }};background:repeating-linear-gradient(135deg, #E88E9A 0 6px, #F6D3D7 6px 12px)"></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:13.5px;color:#5F5A5B;line-height:1.45"><span>থাকবে</span><span>মোছা হবে</span><span>মোট ১২৮ GB</span></div>
+  </section>
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+      <button type="button" role="checkbox" aria-checked="{{ r.on }}" onClick="{{ r.flip }}" style="border:2px solid {{ r.line }};border-radius:18px;background:#FFFFFF;min-height:78px;box-sizing:border-box;padding:10px 14px;display:flex;align-items:center;gap:12px;text-align:left;color:#1A1A1A">
+        <span style="width:28px;height:28px;border-radius:9px;box-sizing:border-box;border:2px solid {{ r.tickLine }};background:{{ r.tickBg }};display:grid;place-items:center;flex:none"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+        <span style="flex:1;display:flex;flex-direction:column;line-height:1.45"><span style="font-size:16px;font-weight:700">{{ r.name }}</span><span style="font-size:14px;color:#5F5A5B">{{ r.sub }}</span></span>
+        <strong style="font-size:16px;font-weight:700;white-space:nowrap">{{ r.size }}</strong>
+      </button>
+    </sc-for>
+  </div>
+  <section style="background:#FFFFFF;border-radius:20px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:14.5px;line-height:1.55">
+    <div style="display:flex;gap:12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.4l2.8 2.8 5.6-6"/></svg><span style="flex:1">দুই জায়গায় কপি আছে, শুধু এমন ফাইল।</span></div>
+    <div style="display:flex;gap:12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg><span style="flex:1">ছোট ছবি থাকে, চাপ দিলে আসলটা নামে।</span></div>
+    <div style="display:flex;gap:12px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 8v4.5l3 1.8"/></svg><span style="flex:1">মোছার পরও এখান থেকে আবার নামানো যাবে।</span></div>
+  </section>
+  <div style="margin-top:auto"><button type="button"  style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#C8021C;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;width:100%;height:56px;font-size:18px;font-weight:700">{{ cta }}</button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { on: { vid: true, dup: true, shot: true } };
+  renderVals() {
+    const bn = (n) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    const on = this.state.on;
+    const list = [
+      ['vid', '৯০ দিনের পুরোনো ভিডিও', 'ক্যামেরা ফোল্ডার, ৩১২টি', 18.4],
+      ['dup', 'WhatsApp-এর একই ছবি', 'একটা রেখে বাকি ১,১০৪টি', 2.6],
+      ['shot', 'পুরোনো স্ক্রিনশট', '৮৬৭টি', 0.6]
+    ];
+    const go = list.reduce((s, x) => s + (on[x[0]] ? x[3] : 0), 0);
+    return {
+      after: bn(+(9 + go).toFixed(1)) + ' GB',
+      keepW: ((119 - go) / 128) * 100 + '%', goW: (go / 128) * 100 + '%',
+      cta: go ? bn(+go.toFixed(1)) + ' GB খালি করুন' : 'অন্তত একটা বাছুন',
+      rows: list.map(([id, name, sub, size]) => ({
+        name, sub, size: bn(size) + ' GB', on: on[id],
+        line: on[id] ? '#C8021C' : '#FFFFFF', tickBg: on[id] ? '#C8021C' : '#FFFFFF', tickLine: on[id] ? '#C8021C' : '#8C8587',
+        flip: () => this.setState({ on: { ...on, [id]: !on[id] } })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

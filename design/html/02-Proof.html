@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>প্রমাণ ও দ্বিতীয় কপি</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1A1A1A;text-decoration:none}a:hover{color:#8E0114}
+button,input{font-family:inherit}button{cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#F4F3F3;font-family:'Inter','Hind Siliguri',system-ui,sans-serif;color:#1A1A1A;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0;box-sizing:border-box;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px">
+  <div style="height:44px;flex:none;display:flex;align-items:center;gap:10px">
+    <a href="Main.dc.html" aria-label="পেছনে যান" style="width:44px;height:44px;border-radius:14px;background:#FFFFFF;color:#1A1A1A;display:grid;place-items:center"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 style="margin:0;flex:1;font-size:20px;font-weight:700;line-height:1.4">ফাইল ফেরত আসবে তো?</h1>
+    
+  </div>
+  <section style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <p style="margin:0;font-size:15px;line-height:1.55;color:#3D3839">গতকাল Telegram থেকে ২০টি ফাইল নামিয়ে আসল ফাইলের সঙ্গে মিলিয়ে দেখা হয়েছে।</p>
+    <div aria-hidden="true" style="display:grid;grid-template-columns:repeat(10, minmax(0, 1fr));gap:6px">
+      <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="20">
+        <div style="height:36px;border-radius:3px 10px 5px 5px;display:grid;place-items:center;background:{{ t.bg }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{ t.fg }}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      </sc-for>
+    </div>
+    <strong style="font-size:24px;font-weight:700;line-height:1.4;color:#006A42">{{ result }}</strong>
+    <button type="button" onClick="{{ run }}" style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#ECE9E9;color:#1A1A1A;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;">এখন আবার পরীক্ষা করুন</button>
+  </section>
+  <section style="background:#FFFFFF;border-radius:20px;padding:6px 16px 14px;display:flex;flex-direction:column">
+    <h2 style="margin:0;padding:10px 0 4px;font-size:16px;font-weight:700;line-height:1.45">কপি আছে যেখানে</h2>
+    <div style="display:flex;align-items:center;gap:12px;min-height:58px;border-bottom:1px solid #ECE9E9">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M21 4L3 11l6 2.5L11.5 20 21 4zM9 13.5L21 4"/></svg><span style="flex:1;display:flex;flex-direction:column;line-height:1.45"><span style="font-size:15.5px;font-weight:600">Telegram, আপনার প্রাইভেট গ্রুপ</span><span style="font-size:13.5px;color:#5F5A5B">১২,৪৮০টি ফাইল</span></span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.4l2.8 2.8 5.6-6"/></svg>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;min-height:58px;border-bottom:1px solid #ECE9E9">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M7 3h9l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 6v3M12 6v3M15 7v2"/></svg><span style="flex:1;display:flex;flex-direction:column;line-height:1.45"><span style="font-size:15.5px;font-weight:600">SD কার্ড</span><span style="font-size:13.5px;color:#5F5A5B">১২,৪৮০টি ফাইল</span></span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.4l2.8 2.8 5.6-6"/></svg>
+    </div>
+    <button type="button" style="min-height:52px;border:0;background:transparent;padding:0;display:flex;align-items:center;gap:12px;font-size:15.5px;font-weight:600;color:#C8021C;text-align:left"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 5v14M5 12h14"/></svg>দ্বিতীয় Telegram অ্যাকাউন্ট যোগ করুন</button>
+    <p style="margin:4px 0 0;font-size:14px;line-height:1.55;color:#5F5A5B">Telegram অ্যাকাউন্ট হারালেও SD কার্ড থেকে সব ফেরত আনা যাবে।</p>
+  </section>
+  <section style="background:#FFE9C7;border-radius:20px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:12px"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7A4200" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px"><path d="M12 3.5L2.5 20h19zM12 10v4.5M12 17.4h.01"/></svg><div style="display:flex;flex-direction:column;gap:2px"><strong style="font-size:15.5px;font-weight:700;line-height:1.45">Telegram-এর টু-স্টেপ পাসওয়ার্ড বন্ধ</strong><span style="font-size:14px;line-height:1.5;color:#4A3110">চালু থাকলে শুধু SMS কোড দিয়ে কেউ আপনার অ্যাকাউন্টে ঢুকতে পারবে না।</span></div></div>
+    <button type="button"  style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#7A4200;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;height:46px">চালু করুন</button>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { done: 20 };
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const bn = (n) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    const done = this.state.done;
+    return {
+      tiles: Array.from({ length: 20 }, (_, i) => ({ bg: i < done ? '#D5EADF' : '#ECE9E9', fg: i < done ? '#006A42' : '#ECE9E9' })),
+      result: done === 20 ? '২০টির ২০টিই হুবহু এক' : bn(done) + 'টি মেলানো হয়েছে',
+      run: () => {
+        clearInterval(this.timer);
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.setState({ done: 20 }); return; }
+        this.setState({ done: 0 });
+        this.timer = setInterval(() => {
+          const n = this.state.done + 1;
+          this.setState({ done: n });
+          if (n >= 20) clearInterval(this.timer);
+        }, 110);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

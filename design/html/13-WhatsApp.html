@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>WhatsApp চ্যাটের কপি</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1A1A1A;text-decoration:none}a:hover{color:#8E0114}
+button,input{font-family:inherit}button{cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#F4F3F3;font-family:'Inter','Hind Siliguri',system-ui,sans-serif;color:#1A1A1A;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0;box-sizing:border-box;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px">
+  <div style="height:44px;flex:none;display:flex;align-items:center;gap:10px">
+    <a href="Main.dc.html" aria-label="পেছনে যান" style="width:44px;height:44px;border-radius:14px;background:#FFFFFF;color:#1A1A1A;display:grid;place-items:center"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 style="margin:0;flex:1;font-size:20px;font-weight:700;line-height:1.4">WhatsApp</h1>
+    <span style="height:36px;padding:0 12px;border-radius:11px;background:#E2F0E9;color:#006A42;font-size:14.5px;font-weight:700;display:flex;align-items:center;gap:6px"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>অটো চালু</span>
+  </div>
+  <section style="background:#FFFFFF;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-direction:column;gap:1px"><h2 style="margin:0;font-size:20px;font-weight:700;line-height:1.4">চ্যাটের ৩০ দিনের কপি</h2><span style="font-size:14.5px;line-height:1.5;color:#5F5A5B">ফোনে থাকে শুধু শেষ ৭ দিনের কপি</span></div>
+    <div aria-hidden="true" style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:5px;font-size:12.5px;color:#5F5A5B;line-height:1.4"><span style="text-align:center">রবি</span><span style="text-align:center">সোম</span><span style="text-align:center">মঙ্গল</span><span style="text-align:center">বুধ</span><span style="text-align:center">বৃহঃ</span><span style="text-align:center">শুক্র</span><span style="text-align:center">শনি</span></div>
+    <div role="group" aria-label="কোন দিনের চ্যাট" style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:5px">
+      <sc-for list="{{ days }}" as="d" hint-placeholder-count="30">
+        <button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.on }}" aria-label="{{ d.full }}" style="height:44px;border:0;border-radius:4px 13px 7px 7px;padding:0;font-size:16px;font-weight:600;background:{{ d.bg }};color:{{ d.fg }}">{{ d.n }}</button>
+      </sc-for>
+    </div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;padding-top:4px"><strong style="font-size:18px;font-weight:700;line-height:1.45">{{ picked }}</strong><span style="font-size:14px;color:#5F5A5B">রাত ২টা, ১৪ MB</span></div>
+    <a href="ChatRestore.dc.html" style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#C8021C;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;height:52px;font-size:17px;font-weight:700">এই দিনের চ্যাট ফেরত আনুন</a>
+  </section>
+  <a href="Files.dc.html" style="background:#FFFFFF;border-radius:20px;padding:12px 16px;display:flex;align-items:center;gap:12px">
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg><span style="flex:1;display:flex;flex-direction:column;line-height:1.45"><span style="font-size:16px;font-weight:700">ছবি, ভিডিও, ভয়েস</span><span style="font-size:14px;color:#5F5A5B">৬,২১০টি ফাইল, ৯.২ GB</span></span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#006A42" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.4l2.8 2.8 5.6-6"/></svg>
+  </a>
+  <section style="background:#FFE9C7;border-radius:20px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:12px"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7A4200" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><div style="flex:1;display:flex;flex-direction:column;gap:2px"><strong style="font-size:15.5px;font-weight:700;line-height:1.45">WhatsApp-এর ব্যাকআপে পাসওয়ার্ড আছে?</strong><span style="font-size:14px;line-height:1.5;color:#4A3110">থাকলে সেটা ছাড়া চ্যাট আর খুলবে না। এখনই লিখে রাখুন।</span></div></div>
+    <a href="Papers.dc.html" style="height:50px;box-sizing:border-box;border:0;border-radius:14px;background:#7A4200;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;white-space:nowrap;height:46px;font-size:15.5px">জরুরি কাগজে রাখুন</a>
+  </section>
+  <p style="margin:auto 0 0;font-size:13.5px;line-height:1.5;color:#5F5A5B;text-align:center">ফাইলটা WhatsApp-এর তালায় থাকে, এখানে মেসেজ পড়া যায় না।</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { i: 29 };
+  renderVals() {
+    const bn = (n) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    const list = Array.from({ length: 30 }, (_, i) => (i < 2 ? [29 + i, 'নভেম্বর'] : [i - 1, 'ডিসেম্বর']));
+    const name = (x) => bn(x[0]) + ' ' + x[1];
+    return {
+      picked: name(list[this.state.i]),
+      days: list.map((x, i) => ({
+        n: bn(x[0]), full: name(x), on: i === this.state.i,
+        bg: i === this.state.i ? '#C8021C' : '#F6D3D7', fg: i === this.state.i ? '#FFFFFF' : '#4A1219',
+        pick: () => this.setState({ i })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>
