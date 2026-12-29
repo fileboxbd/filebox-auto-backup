@@ -74,6 +74,45 @@ interface FileDao {
 
     @Query("SELECT MAX(last_seen) FROM local_file WHERE state = 'VERIFIED'")
     suspend fun lastVerifiedAt(): Long?
+
+    @Query("SELECT state AS kind, COUNT(*) AS count FROM local_file WHERE deleted_locally = 0 GROUP BY state")
+    fun watchStates(): Flow<List<KindCount>>
+
+    @Query("SELECT * FROM local_file WHERE state = 'VERIFIED' ORDER BY last_seen DESC LIMIT :limit")
+    fun watchRecent(limit: Int): Flow<List<LocalFile>>
+
+    @Query("SELECT * FROM local_file WHERE state IN ('STUCK','RETRY_WAIT') AND deleted_locally = 0 ORDER BY mtime DESC LIMIT 50")
+    fun watchProblems(): Flow<List<LocalFile>>
+
+    @Query("UPDATE local_file SET state = 'FOUND', attempts = 0, next_try_at = 0, last_error = NULL WHERE state IN ('STUCK','RETRY_WAIT')")
+    suspend fun retryProblems()
+
+    @Query("SELECT * FROM local_file WHERE state = 'VERIFIED' AND deleted_locally = 0 AND sha256 IS NOT NULL ORDER BY RANDOM() LIMIT :n")
+    suspend fun randomVerified(n: Int): List<LocalFile>
+
+    @Query("SELECT * FROM local_file WHERE sha256 = :sha LIMIT 1")
+    suspend fun bySha(sha: String): LocalFile?
+
+    @Query("SELECT * FROM local_file WHERE sha256 IS NULL AND deleted_locally = 0")
+    suspend fun unhashed(): List<LocalFile>
+
+    @Query("SELECT COUNT(*) FROM local_file")
+    suspend fun count(): Int
+
+    /** Old enough to free: verified, still on the phone, not a WhatsApp chat file (section 9). */
+    @Query(
+        "SELECT local_file.* FROM local_file JOIN source_folder ON source_folder.id = local_file.folder_id " +
+            "WHERE local_file.state = 'VERIFIED' AND local_file.deleted_locally = 0 AND source_folder.kind != 'wa_chat' " +
+            "AND local_file.mtime < :before ORDER BY local_file.size DESC LIMIT 500",
+    )
+    suspend fun freeable(before: Long): List<LocalFile>
+
+    @Query(
+        "SELECT local_file.* FROM local_file WHERE state = 'VERIFIED' AND deleted_locally = 0 AND " +
+            "NOT EXISTS (SELECT 1 FROM remote_copy WHERE remote_copy.file_id = local_file.id AND remote_copy.target = 'sd') " +
+            "ORDER BY mtime DESC LIMIT :limit",
+    )
+    suspend fun withoutSecondCopy(limit: Int): List<LocalFile>
 }
 
 @Dao
@@ -87,6 +126,18 @@ interface RemoteDao {
 
     @Query("DELETE FROM remote_copy WHERE target = 'tg_main'")
     suspend fun forgetMain()
+
+    @Query("SELECT * FROM remote_copy WHERE file_id = :fileId ORDER BY target, part_no")
+    suspend fun ofFile(fileId: Long): List<RemoteCopy>
+
+    @Query("DELETE FROM remote_copy WHERE file_id = :fileId")
+    suspend fun forgetFile(fileId: Long)
+
+    @Query("SELECT COUNT(DISTINCT file_id) FROM remote_copy WHERE target = :target")
+    fun watchCount(target: String): Flow<Int>
+
+    @Query("SELECT COUNT(DISTINCT file_id) FROM remote_copy WHERE target = :target")
+    suspend fun count(target: String): Int
 }
 
 @Dao

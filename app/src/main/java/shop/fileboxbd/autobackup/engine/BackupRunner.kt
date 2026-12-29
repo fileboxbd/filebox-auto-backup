@@ -1,5 +1,7 @@
 package shop.fileboxbd.autobackup.engine
 
+import shop.fileboxbd.autobackup.telegram.TransferProgress
+
 import android.os.Environment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,7 @@ class BackupRunner @Inject constructor(
     private val budget: DataBudget,
     private val device: WaDevice,
     private val kv: KeyValueStore,
+    private val index: shop.fileboxbd.autobackup.telegram.IndexSync,
 ) {
     suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome = withContext(Dispatchers.IO) {
         if (!device.hasFolderAccess()) return@withContext RunOutcome.NO_PERMISSION
@@ -66,6 +69,7 @@ class BackupRunner @Inject constructor(
         var skippedForWifi = false
         for ((f, folder) in queue) {
             if (System.currentTimeMillis() > deadline) return@withContext RunOutcome.MORE
+            if (Progress.paused.value) return@withContext RunOutcome.DONE
             if (metered && !Priority.allowedOnMobile(folder.kind, f.relPath, folder.rule)) {
                 skippedForWifi = true
                 continue
@@ -112,9 +116,21 @@ class BackupRunner @Inject constructor(
         if (existing.isNotEmpty()) {
             // Already in the group: only a new reference.
             remote.insertAll(existing.map { it.copy(id = 0, fileId = f.id, verifiedAt = now) })
+        } else if (index.linkFromIndex(f.id, sha, now)) {
+            // Found in the group's list (after a reinstall): nothing to send again.
         } else {
             val rel = runCatching { file.relativeTo(storage).invariantSeparatorsPath }.getOrDefault(file.name)
-            val r = uploader.upload(FileSource(file), rel, "file", dev, chatId)
+            val r = try {
+                uploader.upload(FileSource(file), rel, "file", dev, chatId) { p ->
+                    val frac = when (p) {
+                        is TransferProgress.Sending -> if (p.total > 0) ((p.part - 1).toFloat() + p.done.toFloat() / p.total) / p.parts else 0f
+                        else -> 0f
+                    }
+                    Progress.show(LiveTransfer(file.name, size, frac.coerceIn(0f, 1f)))
+                }
+            } finally {
+                Progress.show(null)
+            }
             budget.record(size, metered)
             if (!r.verified) error("size check failed")
             remote.insertAll(
@@ -123,6 +139,10 @@ class BackupRunner @Inject constructor(
                 },
             )
             if (r.sha256 != sha) error("file changed while uploading")
+            index.record(
+                shop.fileboxbd.autobackup.core.caption.Caption("file", dev, rel, size, mtime / 1000, sha, 1, r.parts.size),
+                chatId, r.parts.sortedBy { it.partNo }.map { it.messageId },
+            )
         }
         // Changed while it was going up: back to FOUND next time (section 5).
         val state = if (file.length() != size || file.lastModified() != mtime) FileState.CHANGED else FileState.VERIFIED

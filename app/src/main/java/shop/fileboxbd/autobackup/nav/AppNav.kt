@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -21,9 +22,16 @@ import androidx.navigation.compose.rememberNavController
 import shop.fileboxbd.autobackup.core.theme.BrandRed
 import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
 import shop.fileboxbd.autobackup.core.ui.FbIcons
+import shop.fileboxbd.autobackup.feature.files.FilesScreen
+import shop.fileboxbd.autobackup.feature.freespace.FreeSpaceScreen
 import shop.fileboxbd.autobackup.feature.home.HomeScreen
-import shop.fileboxbd.autobackup.feature.placeholder.ComingSoonScreen
+import shop.fileboxbd.autobackup.feature.newphone.NewPhoneScreen
+import shop.fileboxbd.autobackup.feature.onboarding.FolderPickScreen
+import shop.fileboxbd.autobackup.feature.papers.PapersScreen
+import shop.fileboxbd.autobackup.feature.proof.ProofScreen
+import shop.fileboxbd.autobackup.feature.settings.SettingsScreen
 import shop.fileboxbd.autobackup.feature.tgtest.TgTestScreen
+import shop.fileboxbd.autobackup.feature.transfers.TransfersScreen
 import shop.fileboxbd.autobackup.feature.whatsapp.RestoreScreen
 import shop.fileboxbd.autobackup.feature.whatsapp.WhatsAppScreen
 
@@ -37,8 +45,14 @@ private val tabs = listOf(
     Tab("papers", "কাগজ", FbIcons.Papers),
 )
 
+private fun NavHostController.tab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
 @Composable
-fun AppNav() {
+fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
     val nav = rememberNavController()
     val c = LocalFileBoxColors.current
     val entry by nav.currentBackStackEntryAsState()
@@ -51,13 +65,7 @@ fun AppNav() {
                     val selected = current == tab.route
                     NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                            nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { nav.tab(tab.route) },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold) },
                         colors = NavigationBarItemDefaults.colors(
@@ -72,14 +80,34 @@ fun AppNav() {
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-            composable("home") { HomeScreen(onTelegramTest = { nav.navigate("tgtest") }, onSettings = { nav.navigate("settings") }) }
+        NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+            composable("home") {
+                HomeScreen(
+                    onTelegramTest = { nav.navigate("tgtest") },
+                    onSettings = { nav.navigate("settings") },
+                    onProof = { nav.navigate("proof") },
+                    onFreeSpace = { nav.navigate("freespace") },
+                    onTransfers = { nav.navigate("transfers") },
+                    onFiles = { nav.tab("files") },
+                )
+            }
+            composable("newphone") {
+                NewPhoneScreen(onWhatsApp = { nav.tab("whatsapp") }, onPapers = { nav.tab("papers") }, onNext = onSetupDone)
+            }
             composable("tgtest") { TgTestScreen() }
-            composable("settings") { shop.fileboxbd.autobackup.feature.settings.SettingsScreen() }
-            composable("files") { ComingSoonScreen("ফাইল", "খোঁজা ও নামানো আসবে ধাপ ৫-এ") }
-            composable("whatsapp") { WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }) }
+            composable("settings") {
+                SettingsScreen(onBack = { nav.popBackStack() }, onFolders = { nav.navigate("folders") }, onTelegramTest = { nav.navigate("tgtest") })
+            }
+            composable("folders") { FolderPickScreen(onNext = null, onBack = { nav.popBackStack() }) }
+            composable("transfers") { TransfersScreen(onBack = { nav.popBackStack() }) }
+            composable("proof") { ProofScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") }) }
+            composable("freespace") { FreeSpaceScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") }) }
+            composable("files") { FilesScreen() }
+            composable("whatsapp") {
+                WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }, onPapers = { nav.tab("papers") })
+            }
             composable("restore/{key}") { RestoreScreen(onDone = { nav.popBackStack() }) }
-            composable("papers") { ComingSoonScreen("জরুরি কাগজ", "আসবে ধাপ ৬-এ") }
+            composable("papers") { PapersScreen() }
         }
     }
 }

@@ -39,5 +39,11 @@ object FbIcons {
         "M5.8 15.8c.6-1.4 4.8-1.4 5.4 0M14.5 10h3.5M14.5 14h3.5",
     )
     val CheckCircle = line("check", 2.4f, circle(12f, 12f, 9.5f), "M7.8 12.4l2.8 2.8 5.6-6")
+    val Back = line("back", 2.2f, "M15 5l-7 7 7 7")
+    val Next = line("next", 2.2f, "M9 5l7 7-7 7")
+    val Lock = line("lock", 2f, "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3")
+    val Plus = line("plus", 2.2f, "M12 5v14M5 12h14")
+    val Folder = line("folder", 2f, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
+    val Phone = line("phone", 2f, "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2")
     val Info = line("info", 2.1f, circle(12f, 12f, 9.5f), "M12 11v5.5M12 7.6v.1")
 }

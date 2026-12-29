@@ -74,7 +74,7 @@ jobs:
           FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD }}
         run: |
           if [ -z "$TG_API_ID" ]; then echo "::warning::TG_API_ID secret is missing, login will not work in this APK"; fi
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleRelease bundleRelease
 
       - name: Check 16 KB alignment
         run: |
@@ -89,4 +89,9 @@ jobs:
         with:
           name: filebox-auto-backup-apk
           path: app/build/outputs/apk/release/*.apk
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filebox-auto-backup-aab
+          path: app/build/outputs/bundle/release/*.aab
           retention-days: 1

@@ -37,7 +37,9 @@ class WhatsAppViewModel @Inject constructor(
     private val repo: WaRepo,
     private val device: WaDevice,
     private val machine: shop.fileboxbd.autobackup.whatsapp.RestoreMachine,
+    private val kv: shop.fileboxbd.autobackup.core.kv.KeyValueStore,
 ) : ViewModel() {
+    var autoOn by mutableStateOf(false); private set
     /** "pkg_id" of a restore that was started and not finished. */
     var ongoingRestore by mutableStateOf<String?>(null); private set
     var apps by mutableStateOf<List<AppStatus>>(emptyList()); private set
@@ -57,6 +59,8 @@ class WhatsAppViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
+            autoOn = kv.getLong(shop.fileboxbd.autobackup.engine.Scheduler.KEY_AUTO) == 1L &&
+                kv.getLong(shop.fileboxbd.autobackup.engine.Scheduler.KEY_WA_ENABLED) != 0L
             access = device.hasFolderAccess()
             apps = withContext(Dispatchers.IO) {
                 WaApp.entries.map { app ->

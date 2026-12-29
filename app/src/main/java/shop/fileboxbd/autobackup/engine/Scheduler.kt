@@ -33,6 +33,8 @@ class Scheduler @Inject constructor(
     /** Turn the whole engine on. Safe to call again any time (boot, app start, after setup). */
     suspend fun enableAll() {
         kv.putLong(KEY_AUTO, 1)
+        // One-time night jobs from the stage 3 build, now periodic.
+        listOf("night-bulk", "wa-230", "wa-330", "wa-50").forEach { wm.cancelUniqueWork(it) }
         watchNewMedia()
         wm.enqueueUniquePeriodicWork(
             "scan-6h", ExistingPeriodicWorkPolicy.KEEP,
@@ -44,6 +46,63 @@ class Scheduler @Inject constructor(
         )
         scheduleNightBulk()
         scheduleWhatsAppNight()
+        wm.enqueueUniquePeriodicWork(
+            "proof-weekly", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ProofWorker>(7, TimeUnit.DAYS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+                .setInitialDelay(1, TimeUnit.DAYS)
+                .build(),
+        )
+        wm.enqueueUniquePeriodicWork(
+            "second-copy", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SecondCopyWorker>(12, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build(),
+        )
+        wm.enqueueUniquePeriodicWork(
+            "vault-reminder", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<VaultReminderWorker>(24, TimeUnit.HOURS).build(),
+        )
+    }
+
+    /** Same as the night job but kept if one is already waiting. */
+    suspend fun ensureNight() {
+        if (!isOn()) return
+        scheduleNightBulk(ExistingPeriodicWorkPolicy.KEEP)
+        scheduleWhatsAppNight(ExistingPeriodicWorkPolicy.KEEP)
+    }
+
+    fun secondCopyNow() {
+        wm.enqueueUniqueWork(
+            "second-copy-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<SecondCopyWorker>().setInitialDelay(10, TimeUnit.SECONDS).build(),
+        )
+    }
+
+    fun proofNow() {
+        wm.enqueueUniqueWork(
+            "proof-now", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<ProofWorker>().setConstraints(online).build(),
+        )
+    }
+
+    /** New phone restore: the first part on any network, the rest only on Wi-Fi. */
+    fun restoreAll(firstPhase: Boolean) {
+        val net = if (firstPhase) NetworkType.CONNECTED else NetworkType.UNMETERED
+        wm.enqueueUniqueWork(
+            if (firstPhase) "restore-first" else "restore-all", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<RestoreAllWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build())
+                .setInputData(Data.Builder().putBoolean(KEY_FIRST, firstPhase).build())
+                .setInitialDelay(5, TimeUnit.SECONDS)
+                .build(),
+        )
+    }
+
+    suspend fun nightNeedsCharging(): Boolean = kv.getLong(KEY_NIGHT_CHARGING) != 0L
+
+    suspend fun setNightNeedsCharging(on: Boolean) {
+        kv.putLong(KEY_NIGHT_CHARGING, if (on) 1 else 0)
+        if (isOn()) scheduleNightBulk()
     }
 
     suspend fun isOn(): Boolean = kv.getLong(KEY_AUTO) == 1L
@@ -88,12 +147,15 @@ class Scheduler @Inject constructor(
         )
     }
 
-    /** Big videos and everything left: from 2 a.m., on Wi-Fi and charging. */
-    fun scheduleNightBulk() {
-        val c = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(true).build()
-        wm.enqueueUniqueWork(
-            "night-bulk", ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<BackupWorker>()
+    /**
+     * Big videos and everything left: every night from 2 a.m., on Wi-Fi (and charging, unless
+     * the person turned that off). Periodic, so it never has to be set again by hand.
+     */
+    suspend fun scheduleNightBulk(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
+        val c = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(nightNeedsCharging()).build()
+        wm.enqueueUniquePeriodicWork(
+            "night-bulk-daily", policy,
+            PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
                 .setConstraints(c)
                 .setInputData(Data.Builder().putBoolean(KEY_LONG, true).build())
                 .setInitialDelay(delayUntil(LocalTime.of(2, 0)), TimeUnit.MILLISECONDS)
@@ -101,12 +163,12 @@ class Scheduler @Inject constructor(
         )
     }
 
-    /** WhatsApp writes its copy around 2 a.m.; we look at 2:30, 3:30 and 5:00. */
-    fun scheduleWhatsAppNight() {
+    /** WhatsApp writes its copy around 2 a.m.; we look at 2:30, 3:30 and 5:00 every night. */
+    fun scheduleWhatsAppNight(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         for (t in listOf(LocalTime.of(2, 30), LocalTime.of(3, 30), LocalTime.of(5, 0))) {
-            wm.enqueueUniqueWork(
-                "wa-${t.hour}${t.minute}", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<WhatsAppNightWorker>()
+            wm.enqueueUniquePeriodicWork(
+                "wa-daily-${t.hour}${t.minute}", policy,
+                PeriodicWorkRequestBuilder<WhatsAppNightWorker>(24, TimeUnit.HOURS)
                     .setConstraints(online)
                     .setInitialDelay(delayUntil(t), TimeUnit.MILLISECONDS)
                     .build(),
@@ -125,6 +187,8 @@ class Scheduler @Inject constructor(
         const val KEY_WA_ENABLED = "wa_auto_chat"
         const val KEY_WA_MEDIA = "wa_auto_media"
         const val TAG_MEDIA_TRIGGER = "media-trigger"
+        const val KEY_FIRST = "first_phase"
+        const val KEY_NIGHT_CHARGING = "night_needs_charging"
 
         fun delayUntil(t: LocalTime, now: LocalDateTime = LocalDateTime.now()): Long {
             var next = now.toLocalDate().atTime(t)

@@ -5,14 +5,15 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -21,112 +22,178 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import shop.fileboxbd.autobackup.core.crypto.LockState
 import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.core.theme.BrandRed
 import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
 import shop.fileboxbd.autobackup.core.theme.Safe
+import shop.fileboxbd.autobackup.core.ui.Body
+import shop.fileboxbd.autobackup.core.ui.Choice
+import shop.fileboxbd.autobackup.core.ui.FbCard
+import shop.fileboxbd.autobackup.core.ui.FbScreen
+import shop.fileboxbd.autobackup.core.ui.Muted
+import shop.fileboxbd.autobackup.core.ui.Note
+import shop.fileboxbd.autobackup.core.ui.OnResume
+import shop.fileboxbd.autobackup.core.ui.PrimaryButton
+import shop.fileboxbd.autobackup.core.ui.QuietButton
+import shop.fileboxbd.autobackup.core.ui.Title
 import shop.fileboxbd.autobackup.engine.BatteryGuide
 import shop.fileboxbd.autobackup.engine.DataBudget
-import shop.fileboxbd.autobackup.feature.whatsapp.Box2
-import shop.fileboxbd.autobackup.feature.whatsapp.RedButton
-import java.io.File
 
-private fun kindName(kind: String, path: String) = when (kind) {
-    "camera" -> "ক্যামেরা"
-    "wa_chat" -> "WhatsApp চ্যাট"
-    "wa_media" -> "WhatsApp মিডিয়া"
-    "screenshot" -> "স্ক্রিনশট (" + File(path).parentFile?.name + ")"
-    "document" -> "ডকুমেন্ট"
-    "download" -> "ডাউনলোড"
-    else -> File(path).name
-}
-
+/** Screen 03, "ডেটা আর সময়", plus folders, second copy, app lock and log out. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onFolders: () -> Unit,
+    onTelegramTest: () -> Unit,
+    vm: SettingsViewModel = hiltViewModel(),
+) {
     val c = LocalFileBoxColors.current
     val ctx = LocalContext.current
-    val folders by vm.folderList.collectAsState()
     val used by vm.usedToday.collectAsState()
+    val sdCount by vm.sdCount.collectAsState()
     val refresh = remember { mutableIntStateOf(0) }
+    var askLogout by remember { mutableStateOf(false) }
+    OnResume { vm.refresh(); refresh.intValue++ }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh.intValue++ }
     val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh.intValue++ }
+    val sdPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.pickedSd(uri) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("ডেটা, সময় আর ফোল্ডার", style = MaterialTheme.typography.headlineMedium, color = c.text)
+    FbScreen("ডেটা আর সময়", onBack = onBack) {
+        vm.message?.let { Note(it) { vm.message = null } }
 
-        Box2 {
-            Text(if (vm.autoOn) "অটো ব্যাকআপ চালু" else "অটো ব্যাকআপ বন্ধ", style = MaterialTheme.typography.titleMedium, color = if (vm.autoOn) Safe else c.text)
+        FbCard {
+            Muted("মোবাইল ডেটায় দিনে সর্বোচ্চ")
             Text(
-                "নতুন ছবি এলে কয়েক মিনিটের মধ্যে, প্রতি ৬ ঘণ্টায় সব ফোল্ডার, আর রাত ২টা থেকে ৫টা Wi-Fi ও চার্জে বড় ভিডিও। Android নিজে ঠিক সময়টা বাছে।",
-                style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
+                if (vm.limitMb == 0) "বন্ধ" else BanglaFormat.number(vm.limitMb.toLong()) + " MB",
+                style = MaterialTheme.typography.displaySmall, color = c.text, fontWeight = FontWeight.Bold,
             )
-            if (!vm.autoOn) RedButton("অটো ব্যাকআপ চালু করুন", true) {
+            Muted(
+                if (vm.limitMb == 0) "মোবাইল ডেটায় কিছুই উঠবে না, সব Wi-Fi-র অপেক্ষায় থাকবে।"
+                else "আজ গেছে ${BanglaFormat.size(used?.meteredBytes ?: 0)}। সীমা বদলালে সঙ্গে সঙ্গে কার্যকর।",
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DataBudget.CHOICES.forEach { mb ->
+                    Choice(if (mb == 0) "বন্ধ" else BanglaFormat.number(mb.toLong()) + " MB", vm.limitMb == mb) { vm.setLimit(mb) }
+                }
+            }
+        }
+
+        FbCard {
+            Title("MB কম থাকলে আগে যাবে")
+            PriorityRow("১", "ডকুমেন্ট", "সবচেয়ে হালকা")
+            PriorityRow("২", "নতুন ছবি", "সীমা শেষ হওয়া পর্যন্ত")
+            PriorityRow("৩", "ভিডিও", "Wi-Fi-র অপেক্ষায় থাকবে")
+        }
+
+        FbCard {
+            Title("Wi-Fi-তে বড় ব্যাকআপ")
+            Body("রাত ২টা থেকে ৫টা")
+            Muted("Android নিজে ঠিক সময়টা বাছে, তাই কয়েক মিনিট আগে-পরে হতে পারে।")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Body("শুধু চার্জে থাকলে")
+                    Muted("ব্যাটারি ২০%-এর নিচে নামলে থামবে")
+                }
+                Switch(checked = vm.nightCharging, onCheckedChange = vm::setNightCharging)
+            }
+        }
+
+        FbCard {
+            Title(if (vm.autoOn) "অটো ব্যাকআপ চালু" else "অটো ব্যাকআপ বন্ধ")
+            Muted("নতুন ছবি এলে কয়েক মিনিটের মধ্যে, প্রতি ৬ ঘণ্টায় সব ফোল্ডার, আর রাতে বড় ফাইল।")
+            if (!vm.autoOn) PrimaryButton("অটো ব্যাকআপ চালু করুন") {
                 if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
                 vm.turnOnAuto()
             }
+            QuietButton("কোন ফোল্ডার রাখা হবে") { onFolders() }
         }
 
-        Box2 {
-            Text("মোবাইল ডেটার দৈনিক সীমা", style = MaterialTheme.typography.titleMedium, color = c.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DataBudget.CHOICES.forEach { mb ->
-                    FilterChip(
-                        selected = vm.limitMb == mb,
-                        onClick = { vm.setLimit(mb) },
-                        label = { Text(if (mb == 0) "বন্ধ" else BanglaFormat.number(mb.toLong()) + " MB") },
-                    )
-                }
-            }
-            Text(
-                "আজ মোবাইল ডেটায় গেছে ${BanglaFormat.size(used?.meteredBytes ?: 0)}। ভিডিও সবসময় Wi-Fi-র অপেক্ষা করে। প্রথমবারের পুরো ব্যাকআপ শুধু Wi-Fi-তে।",
-                style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
-            )
-        }
-
-        Box2 {
-            Text("কী কী রাখা হবে", style = MaterialTheme.typography.titleMedium, color = c.text)
-            folders.forEach { f ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = f.enabled, onCheckedChange = { vm.toggle(f, it) })
-                    Column(Modifier.weight(1f)) {
-                        Text(kindName(f.kind, f.path), color = c.text)
-                        Text(if (f.rule == "wifi") "শুধু Wi-Fi-তে" else "Wi-Fi, আর সীমার মধ্যে মোবাইল ডেটা", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
-                    }
-                    Switch(checked = f.rule == "wifi", onCheckedChange = { vm.setWifiOnly(f, it) })
-                }
-            }
-        }
-
-        Box2 {
+        FbCard {
             refresh.intValue
             val exempt = BatteryGuide.ignoringOptimizations(ctx)
-            Text("ব্যাটারি সেভার", style = MaterialTheme.typography.titleMedium, color = c.text)
+            Title("স্ক্রিন বন্ধ থাকলেও চলবে")
             if (exempt) {
-                Text("ব্যাটারির ছাড় দেওয়া আছে।", color = Safe)
+                Text("ব্যাটারির ছাড় দেওয়া আছে।", color = Safe, style = MaterialTheme.typography.bodyLarge)
             } else {
-                Text(
-                    "স্ক্রিন বন্ধ থাকলেও ব্যাকআপ চলতে দিতে ব্যাটারি অপ্টিমাইজেশন থেকে ছাড় লাগে। এতে ব্যাটারি খুব একটা বেশি খরচ হয় না, কাজ শুধু দরকারের সময় চলে।",
-                    style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
-                )
-                RedButton("ছাড় দিন", true) { battery.launch(BatteryGuide.requestExemption(ctx)) }
+                Muted("স্ক্রিন বন্ধ থাকলেও ব্যাকআপ চলতে দিতে ব্যাটারি অপ্টিমাইজেশন থেকে ছাড় লাগে।")
+                PrimaryButton("ছাড় দিন") { LockState.expectReturn(); battery.launch(BatteryGuide.requestExemption(ctx)) }
             }
             val (brand, steps) = BatteryGuide.steps()
-            Text("$brand ফোনে আরও যা করবেন:", style = MaterialTheme.typography.titleSmall, color = c.text)
-            steps.forEachIndexed { i, s -> Text("${BanglaFormat.number((i + 1).toLong())}. $s", color = c.text) }
+            Body("$brand ফোনে আরও যা করবেন:")
+            steps.forEachIndexed { i, s -> Muted("${BanglaFormat.number((i + 1).toLong())}. $s") }
             TextButton(onClick = {
+                LockState.expectReturn()
                 val intent = BatteryGuide.autostartIntent()
                 val ok = intent != null && runCatching { ctx.startActivity(intent) }.isSuccess
                 if (!ok) ctx.startActivity(BatteryGuide.appInfo(ctx))
             }) { Text("সেটিংসের পাতা খুলুন", color = BrandRed) }
+        }
+
+        FbCard {
+            Title("দ্বিতীয় কপি: SD কার্ড")
+            if (vm.sdSet) {
+                Muted("${BanglaFormat.count(sdCount.toLong())} ফাইলের কপি SD কার্ডে আছে, প্রতিটি লেখার পর মিলিয়ে দেখা।")
+                QuietButton("SD কার্ডে কপি বন্ধ করুন") { vm.stopSd() }
+            } else {
+                Muted("SD কার্ডে একটা ফোল্ডার বাছলে প্রতিটি ফাইলের আরেকটা কপি সেখানে থাকবে। তখন পুরোনো ফাইল মুছে জায়গা খালি করা নিরাপদ।")
+                PrimaryButton("SD কার্ডের ফোল্ডার বাছুন") { LockState.expectReturn(); sdPicker.launch(null) }
+            }
+        }
+
+        FbCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Title("অ্যাপ লক")
+                    Muted(if (vm.pinSet) "অ্যাপ খুলতে আপনার ৬ সংখ্যার PIN বা আঙুলের ছাপ লাগবে।" else "আগে কাগজ পাতায় PIN ঠিক করুন।")
+                }
+                Switch(checked = vm.appLock, onCheckedChange = vm::setAppLock)
+            }
+        }
+
+        FbCard {
+            Title("Telegram")
+            QuietButton("একটা ফাইল তুলে মিলিয়ে দেখুন") { onTelegramTest() }
+            QuietButton("লগআউট") { askLogout = true }
+        }
+    }
+
+    if (askLogout) {
+        AlertDialog(
+            onDismissRequest = { askLogout = false },
+            title = { Text("লগআউট করবেন?") },
+            text = { Text("Telegram-এর ব্যাকআপ যেমন আছে তেমনই থাকবে। ফোনে থাকা ফাইলের তালিকাও মুছবেন কি?") },
+            confirmButton = {
+                TextButton(onClick = { askLogout = false; vm.logOut(clearList = false) }) { Text("শুধু লগআউট", color = BrandRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askLogout = false; vm.logOut(clearList = true) }) { Text("তালিকাও মুছুন", color = c.text) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PriorityRow(n: String, title: String, sub: String) {
+    val c = LocalFileBoxColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(c.background), contentAlignment = Alignment.Center) {
+            Text(n, style = MaterialTheme.typography.labelLarge, color = c.text)
+        }
+        Column {
+            Body(title)
+            Muted(sub)
         }
     }
 }

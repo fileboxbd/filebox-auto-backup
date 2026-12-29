@@ -34,11 +34,17 @@ class BackupWorker @AssistedInject constructor(
     private val scheduler: Scheduler,
     private val notifier: Notifier,
     private val kv: KeyValueStore,
+    private val device: WaDevice,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ফাইল Telegram-এ উঠছে")
 
     override suspend fun doWork(): Result {
         val long = inputData.getBoolean(Scheduler.KEY_LONG, false)
+        // Battery under 20 % and not charging: stop and wait (screen 03).
+        if (device.batteryPercent() in 0..19 && !device.charging()) {
+            kv.putString(KEY_LAST_OUTCOME, "LOW_BATTERY")
+            return Result.success()
+        }
         if (long) runCatching { setForeground(getForegroundInfo()) }
         val slice = if (long) 50L * 60 * 1000 else 8L * 60 * 1000
         val outcome = runner.run(System.currentTimeMillis() + slice)
@@ -68,7 +74,6 @@ class WhatsAppNightWorker @AssistedInject constructor(
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "WhatsApp চ্যাটের কপি উঠছে")
 
     override suspend fun doWork(): Result {
-        scheduler.scheduleWhatsAppNight() // next nights
         if (!device.hasFolderAccess() || kv.getLong(Scheduler.KEY_WA_ENABLED) == 0L) return Result.success()
         runCatching { setForeground(getForegroundInfo()) }
         val metered = device.onMeteredNetwork()
@@ -109,8 +114,10 @@ class WatchdogWorker @AssistedInject constructor(
     private val notifier: Notifier,
     private val kv: KeyValueStore,
     private val device: WaDevice,
+    private val scheduler: Scheduler,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        scheduler.ensureNight() // safety net if a night job was lost
         val last = runner.lastRun() ?: return Result.success()
         if (System.currentTimeMillis() - last < 24L * 3600 * 1000) return Result.success()
         val today = DataBudget.today()
@@ -129,5 +136,86 @@ class WatchdogWorker @AssistedInject constructor(
 
     private companion object {
         const val KEY_LAST_ALERT = "watchdog_last_alert"
+    }
+}
+
+/** Weekly restore test on Wi-Fi (section 9). Tells the person only when something did not match. */
+@HiltWorker
+class ProofWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val proof: shop.fileboxbd.autobackup.restore.ProofRunner,
+    private val notifier: Notifier,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ব্যাকআপ মিলিয়ে দেখা হচ্ছে")
+
+    override suspend fun doWork(): Result {
+        val s = proof.run(20)
+        if (s.bad > 0) {
+            notifier.alert(Notifier.ID_PROOF, "${shop.fileboxbd.autobackup.core.format.BanglaFormat.number(s.bad.toLong())}টি ফাইল মেলেনি", "সেগুলো আবার উঠছে। অ্যাপের প্রমাণ পাতায় দেখুন।")
+        }
+        return Result.success()
+    }
+}
+
+/** Copies safe files to the SD card folder the person picked. */
+@HiltWorker
+class SecondCopyWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val second: shop.fileboxbd.autobackup.restore.SecondCopy,
+    private val scheduler: Scheduler,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val n = second.run(System.currentTimeMillis() + 8L * 60 * 1000)
+        if (n >= 300) scheduler.secondCopyNow() // more left
+        return Result.success()
+    }
+}
+
+/** New phone: brings files back, first the recent photos and papers, then the rest on Wi-Fi. */
+@HiltWorker
+class RestoreAllWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val restore: shop.fileboxbd.autobackup.restore.RestoreAll,
+    private val notifier: Notifier,
+    private val scheduler: Scheduler,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "পুরোনো ফাইল ফোনে আসছে")
+
+    override suspend fun doWork(): Result {
+        val first = inputData.getBoolean(Scheduler.KEY_FIRST, true)
+        runCatching { setForeground(getForegroundInfo()) }
+        restore.run(first, System.currentTimeMillis() + 50L * 60 * 1000)
+        if (restore.pending(first).isNotEmpty()) scheduler.restoreAll(first) else if (first) scheduler.restoreAll(false)
+        return Result.success()
+    }
+}
+
+/** Reminds 60, 30 and 7 days before a paper's expiry (section 9). */
+@HiltWorker
+class VaultReminderWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val vault: shop.fileboxbd.autobackup.data.index.VaultDao,
+    private val notifier: Notifier,
+    private val kv: KeyValueStore,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val today = java.time.LocalDate.now().toEpochDay()
+        for (item in vault.all()) {
+            val left = (item.expiresOn ?: continue) - today
+            val step = listOf(7L, 30L, 60L).firstOrNull { left in 0..it } ?: continue
+            val key = "vault_reminded_${item.id}_$step"
+            if (kv.getLong(key) != null) continue
+            notifier.alert(
+                Notifier.ID_VAULT + item.id.toInt() % 1000,
+                "একটা কাগজের মেয়াদ শেষ হচ্ছে",
+                "${shop.fileboxbd.autobackup.core.format.BanglaFormat.number(left)} দিন বাকি। অ্যাপের কাগজ পাতায় দেখুন।",
+            )
+            kv.putLong(key, System.currentTimeMillis())
+        }
+        return Result.success()
     }
 }

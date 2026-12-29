@@ -1,0 +1,217 @@
+package shop.fileboxbd.autobackup.feature.onboarding
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import shop.fileboxbd.autobackup.core.crypto.LockState
+import shop.fileboxbd.autobackup.core.format.BanglaFormat
+import shop.fileboxbd.autobackup.core.theme.BrandRed
+import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
+import shop.fileboxbd.autobackup.core.theme.Safe
+import shop.fileboxbd.autobackup.core.theme.SafeLight
+import shop.fileboxbd.autobackup.core.theme.Warning
+import shop.fileboxbd.autobackup.core.theme.WarningLight
+import shop.fileboxbd.autobackup.core.ui.Body
+import shop.fileboxbd.autobackup.core.ui.FbCard
+import shop.fileboxbd.autobackup.core.ui.FbIcons
+import shop.fileboxbd.autobackup.core.ui.FbScreen
+import shop.fileboxbd.autobackup.core.ui.Muted
+import shop.fileboxbd.autobackup.core.ui.Note
+import shop.fileboxbd.autobackup.core.ui.OnResume
+import shop.fileboxbd.autobackup.core.ui.Pill
+import shop.fileboxbd.autobackup.core.ui.PrimaryButton
+import shop.fileboxbd.autobackup.core.ui.QuietButton
+import shop.fileboxbd.autobackup.core.ui.Tone
+import shop.fileboxbd.autobackup.engine.BatteryGuide
+
+/** Screen 08. Camera, WhatsApp chat and media, screenshots and documents come ticked. */
+@Composable
+fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: FoldersViewModel = hiltViewModel()) {
+    val c = LocalFileBoxColors.current
+    val list by vm.list.collectAsState()
+    val ctx = LocalContext.current
+    val access = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.measure() }
+    val legacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.measure() }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.addTree(uri) }
+    OnResume { vm.measure() }
+    val chosen = list.filter { it.enabled }
+    val total = chosen.mapNotNull { vm.sizes[it.id] }
+    FbScreen("ফোল্ডার বাছাই", onBack = onBack) {
+        Text("কোনগুলো রাখবেন?", style = MaterialTheme.typography.headlineMedium, color = c.text)
+        Muted("এই ফোল্ডারে নতুন কিছু এলেই নিজে নিজে ব্যাকআপ হবে।")
+        if (!vm.hasAccess()) {
+            FbCard(background = WarningLight) {
+                Text("ফোল্ডার পড়ার অনুমতি দরকার", style = MaterialTheme.typography.titleMedium, color = Warning)
+                Text("ফোল্ডারের ছবি, ভিডিও আর WhatsApp-এর ব্যাকআপ ফাইল পড়তে এটা লাগে। কিছুই কোথাও পাঠানো হয় না, শুধু আপনার Telegram-এ।", color = Warning)
+                PrimaryButton("অনুমতি দিন") {
+                    LockState.expectReturn()
+                    val i = vm.accessIntent()
+                    if (i != null) access.launch(i) else legacy.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+                }
+            }
+        }
+        vm.message?.let { Note(it) { vm.message = null } }
+        list.forEach { f ->
+            val s = vm.sizes[f.id]
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable { vm.toggle(f, !f.enabled) }
+                    .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = f.enabled, onCheckedChange = { vm.toggle(f, it) }, colors = CheckboxDefaults.colors(checkedColor = BrandRed))
+                Column(Modifier.weight(1f)) {
+                    Body(folderName(f))
+                    Muted(
+                        (if (s == null) "গোনা হচ্ছে…" else "${BanglaFormat.count(s.files.toLong())} ফাইল, ${BanglaFormat.size(s.bytes)}") +
+                            if (f.rule == "wifi") " · শুধু Wi-Fi" else "",
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Switch(checked = f.rule == "wifi", onCheckedChange = { vm.setWifiOnly(f, it) })
+                    Text("শুধু Wi-Fi", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
+                }
+            }
+        }
+        QuietButton("অন্য ফোল্ডার বাছুন") { LockState.expectReturn(); tree.launch(null) }
+        FbCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Muted("মোট বাছাই", Modifier.weight(1f))
+                Text(
+                    "${BanglaFormat.count(total.sumOf { it.files }.toLong())} ফাইল, ${BanglaFormat.size(total.sumOf { it.bytes })}",
+                    style = MaterialTheme.typography.titleMedium, color = c.text,
+                )
+            }
+        }
+        if (onNext != null) {
+            PrimaryButton("পরের ধাপ", enabled = chosen.isNotEmpty()) { onNext() }
+            Muted("প্রথমবার শুধু Wi-Fi-তে উঠবে", Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+/** Screen 15. The main button stays off until the three conditions are met. */
+@Composable
+fun WhatsAppSetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null, vm: WaSetupViewModel = hiltViewModel()) {
+    val c = LocalFileBoxColors.current
+    val ctx = LocalContext.current
+    fun reload() = vm.refresh(BatteryGuide.ignoringOptimizations(ctx))
+    OnResume { reload() }
+    val access = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reload() }
+    val legacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { reload() }
+    val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reload() }
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    FbScreen("WhatsApp যুক্ত করা", onBack = onBack) {
+        Text("WhatsApp যুক্ত করুন", style = MaterialTheme.typography.headlineMedium, color = c.text)
+        Muted("একবার ঠিক করে দিন। এরপর চ্যাট, ছবি আর ভিডিও নিজে নিজে উঠবে।")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            vm.apps.forEach { a ->
+                val sel = vm.chosen == a.app
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                        .background(if (sel) c.card else c.background)
+                        .clickable(enabled = a.installed) { vm.chosen = a.app; reload() }
+                        .padding(14.dp),
+                ) {
+                    Body(if (a.app.pkg.endsWith("w4b")) "Business" else "WhatsApp")
+                    Text(if (a.installed) "এই ফোনে আছে" else "এই ফোনে নেই", style = MaterialTheme.typography.bodySmall, color = if (a.installed) Safe else c.textMuted)
+                }
+            }
+        }
+        if (vm.apps.isNotEmpty() && !vm.anyInstalled) {
+            Note("এই ফোনে WhatsApp নেই। পরে ইনস্টল করলে WhatsApp পাতা থেকে যুক্ত করতে পারবেন।")
+            PrimaryButton("পরের ধাপ") { vm.skip(onDone) }
+            return@FbScreen
+        }
+        FbCard {
+            Muted("এই WhatsApp-এর নম্বর")
+            OutlinedTextField(
+                value = vm.phone,
+                onValueChange = { v -> vm.phone = v.filter { it.isDigit() }.removePrefix("880").removePrefix("0").take(10) },
+                prefix = { Text("+880 ") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Muted("চ্যাট ফেরাতে এই নম্বরটাই লাগবে, তাই মনে রাখছি।")
+        }
+        Condition(
+            "ফোল্ডার পড়ার অনুমতি", if (vm.access) "দেওয়া আছে" else "এখনো দেওয়া হয়নি", vm.access,
+        ) {
+            LockState.expectReturn()
+            val i = vm.accessIntent()
+            if (i != null) access.launch(i) else legacy.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        }
+        val f = vm.chatFile
+        Condition(
+            "চ্যাটের ফাইল পাওয়া গেছে",
+            if (f != null) "${BanglaFormat.dateTime(f.mtime)}-এর, ${BanglaFormat.size(f.size)}" else "WhatsApp এখনো চ্যাটের কপি বানায়নি। WhatsApp > Settings > Chats > Chat backup > Back up চাপুন।",
+            f != null,
+            button = null,
+        )
+        Condition("স্ক্রিন বন্ধ থাকলেও চলবে", if (vm.batteryOk) "ব্যাটারির ছাড় দেওয়া আছে" else "ব্যাটারির ছাড় দিলে রাতে নিজে চলবে", vm.batteryOk) {
+            LockState.expectReturn()
+            battery.launch(BatteryGuide.requestExemption(ctx))
+        }
+        Muted("আপনার WhatsApp-এ লগইন করা হয় না। শুধু ফোনে থাকা ব্যাকআপ ফাইলের কপি রাখা হয়।")
+        PrimaryButton("অটো ব্যাকআপ চালু করুন", enabled = vm.ready) {
+            if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+            vm.turnOn(onDone)
+        }
+        TextButton(onClick = { vm.skip(onDone) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("WhatsApp পরে যুক্ত করব", color = c.textMuted)
+        }
+    }
+}
+
+@Composable
+private fun Condition(head: String, sub: String, ok: Boolean, button: (() -> Unit)? = {}, onClick: () -> Unit = {}) {
+    val c = LocalFileBoxColors.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card)
+            .clickable(enabled = !ok && button != null) { onClick() }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            if (ok) FbIcons.CheckCircle else FbIcons.Info, contentDescription = if (ok) "হয়েছে" else "বাকি",
+            tint = if (ok) Safe else Warning,
+            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(50)).background(if (ok) SafeLight else WarningLight),
+        )
+        Column(Modifier.weight(1f)) {
+            Body(head)
+            Muted(sub)
+        }
+        if (!ok && button != null) Pill("অনুমতি দিন", Tone.BRAND)
+    }
+}

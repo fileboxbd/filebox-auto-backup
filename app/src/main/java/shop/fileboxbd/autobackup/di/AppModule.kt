@@ -52,6 +52,14 @@ object AppModule {
     @Singleton
     fun db(@ApplicationContext ctx: Context): AppDb = Room.databaseBuilder(ctx, AppDb::class.java, "filebox.db").build()
 
+    @Provides
+    @Singleton
+    fun indexDb(@ApplicationContext ctx: Context): shop.fileboxbd.autobackup.data.index.IndexDb =
+        Room.databaseBuilder(ctx, shop.fileboxbd.autobackup.data.index.IndexDb::class.java, "index.db").build()
+
+    @Provides fun remoteFileDao(db: shop.fileboxbd.autobackup.data.index.IndexDb) = db.remoteFiles()
+    @Provides fun vaultDao(db: shop.fileboxbd.autobackup.data.index.IndexDb) = db.vault()
+
     @Provides fun folderDao(db: AppDb) = db.folders()
     @Provides fun fileDao(db: AppDb) = db.files()
     @Provides fun remoteDao(db: AppDb) = db.remote()

@@ -50,7 +50,7 @@ import shop.fileboxbd.autobackup.whatsapp.Manifest as Snap
 
 /** Stage 2: WhatsApp set-up (15) and the snapshot list (13), plain on purpose. */
 @Composable
-fun WhatsAppScreen(onRestore: (Snap) -> Unit, vm: WhatsAppViewModel = hiltViewModel()) {
+fun WhatsAppScreen(onRestore: (Snap) -> Unit, onPapers: () -> Unit = {}, vm: WhatsAppViewModel = hiltViewModel()) {
     val c = LocalFileBoxColors.current
     val view = LocalView.current
     DisposableEffect(vm.busy) {
@@ -76,6 +76,8 @@ fun WhatsAppScreen(onRestore: (Snap) -> Unit, vm: WhatsAppViewModel = hiltViewMo
             "WhatsApp-এ লগইন করা হয় না। WhatsApp নিজে ফোনে যে চ্যাটের কপি বানায়, সেটাই হুবহু আপনার Telegram-এ রাখা হয়।",
             style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
         )
+
+        WaTop(vm.snapshots, vm.autoOn, vm.busy, onRestore = { onRestore(it) }, onPapers = onPapers)
 
         vm.ongoingRestore?.let { key ->
             val snap = vm.snapshots.firstOrNull { "${it.pkg}_${it.id}" == key }
@@ -123,7 +125,7 @@ fun WhatsAppScreen(onRestore: (Snap) -> Unit, vm: WhatsAppViewModel = hiltViewMo
             ) { Text(m, style = MaterialTheme.typography.titleSmall, color = if (vm.good) Safe else Color(0xFF7A4200)) }
         }
 
-        Text("চ্যাটের কপি", style = MaterialTheme.typography.titleLarge, color = c.text)
+        Text("সব কপি", style = MaterialTheme.typography.titleLarge, color = c.text)
         if (vm.snapshots.isEmpty()) {
             Text("এখনো কোনো কপি নেই।", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
         }

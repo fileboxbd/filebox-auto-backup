@@ -60,8 +60,15 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onTelegramTest: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onProof: () -> Unit = {},
+    onFreeSpace: () -> Unit = {},
+    onTransfers: () -> Unit = {},
+    onFiles: () -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
 ) {
+    val onSd by vm.onSd.collectAsState()
+    val problems by vm.problems.collectAsState()
+    val live by vm.current.collectAsState()
     val c = LocalFileBoxColors.current
     val safe by vm.safe.collectAsState()
     val pending by vm.pending.collectAsState()
@@ -97,25 +104,41 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopRow(onSettings)
-        FolderStack(counts, title, sub, note)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(c.card)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(FbIcons.Info, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(24.dp))
-            Column(Modifier.weight(1f)) {
-                Text("এক জায়গায় কপি আছে", style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text(
-                    "কপি থাকে আপনার নিজের Telegram-এ। SD কার্ড বা দ্বিতীয় অ্যাকাউন্টে দ্বিতীয় কপি আসবে পরের ধাপে।",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textMuted,
-                )
+        Box(Modifier.clickable { if (pending.files > 0) onTransfers() else onFiles() }) { FolderStack(counts, title, sub, note) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            HalfCard(
+                if (vm.sdOn && onSd > 0) "দুই জায়গায় কপি" else "এক জায়গায় কপি আছে",
+                if (vm.sdOn && onSd > 0) "Telegram ও SD কার্ড" else "শুধু আপনার Telegram-এ",
+                "প্রমাণ দেখুন", Color(0xFF006A42), Modifier.weight(1f), onProof,
+            )
+            HalfCard(
+                if (vm.freeable > 0) "${BanglaFormat.size(vm.freeable)} খালি হবে" else "জায়গা খালি",
+                "কপি রাখা পুরোনো ফাইল",
+                "জায়গা খালি করুন", BrandRed, Modifier.weight(1f), onFreeSpace,
+            )
+        }
+        val warn = when {
+            !vm.access -> "ফোল্ডার পড়ার অনুমতি নেই, ব্যাকআপ থেমে আছে"
+            vm.lastOutcome == "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"
+            problems.isNotEmpty() -> "${BanglaFormat.count(problems.size.toLong())} ফাইল আটকে আছে"
+            vm.lowSpace -> "ফোনে জায়গা কম। বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
+            vm.lastOutcome == "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
+            else -> null
+        }
+        if (warn != null) {
+            shop.fileboxbd.autobackup.core.ui.Note(warn) {
+                when {
+                    !vm.access || vm.lastOutcome == "BUDGET_USED" -> onSettings()
+                    vm.lowSpace && problems.isEmpty() -> onFreeSpace()
+                    else -> onTransfers()
+                }
             }
+        }
+        live?.let { t ->
+            shop.fileboxbd.autobackup.core.ui.Note(
+                "এখন উঠছে: ${t.name}, ${BanglaFormat.percent((t.fraction * 100).toInt())}",
+                shop.fileboxbd.autobackup.core.ui.Tone.SAFE, onTransfers,
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -140,7 +163,7 @@ fun HomeScreen(
                 Text(if (vm.autoOn) (if (vm.started) "চলছে" else "এখনই করুন") else "চালু করুন", style = MaterialTheme.typography.labelLarge)
             }
         }
-        TextButton(onClick = onTelegramTest) { Text("Telegram পরীক্ষা: একটা ফাইল তুলে মিলিয়ে দেখুন", color = c.textMuted) }
+        TextButton(onClick = onTransfers) { Text("ট্রান্সফার দেখুন", color = c.textMuted) }
     }
 }
 
@@ -269,5 +292,18 @@ private fun FolderStack(counts: List<Long>, title: String, sub: String, note: St
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HalfCard(title: String, sub: String, action: String, actionColor: Color, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalFileBoxColors.current
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = c.text)
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        Text(action, style = MaterialTheme.typography.labelLarge, color = actionColor, modifier = Modifier.padding(top = 4.dp))
     }
 }

@@ -26,7 +26,18 @@ class HomeViewModel @Inject constructor(
     private val wa: WaRepo,
     private val kv: KeyValueStore,
     private val runner: BackupRunner,
+    private val fileDao: FileDao,
+    remote: shop.fileboxbd.autobackup.data.db.RemoteDao,
+    private val device: shop.fileboxbd.autobackup.whatsapp.WaDevice,
+    private val second: shop.fileboxbd.autobackup.restore.SecondCopy,
 ) : ViewModel() {
+    val onSd = remote.watchCount("sd").stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val problems = files.watchProblems().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val current = shop.fileboxbd.autobackup.engine.Progress.current
+    var freeable by mutableStateOf(0L); private set
+    var sdOn by mutableStateOf(false); private set
+    var lowSpace by mutableStateOf(false); private set
+    var access by mutableStateOf(true); private set
     val safe = files.watchSafe().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
     val pending = files.watchPending().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
     val byKind = files.watchByKind().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<KindCount>())
@@ -46,6 +57,12 @@ class HomeViewModel @Inject constructor(
             waSnapshots = wa.snapshots().size
             lastOutcome = kv.getString(BackupWorker.KEY_LAST_OUTCOME)
             lastRun = runner.lastRun()
+            sdOn = second.tree() != null
+            access = device.hasFolderAccess()
+            lowSpace = runCatching { device.freeBytes() < 500L * 1024 * 1024 }.getOrDefault(false)
+            freeable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                fileDao.freeable(System.currentTimeMillis() - 30L * 24 * 3600 * 1000).sumOf { it.size }
+            }
         }
     }
 

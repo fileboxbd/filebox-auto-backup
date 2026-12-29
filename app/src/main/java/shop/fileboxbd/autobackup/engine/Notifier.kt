@@ -63,5 +63,7 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
         const val ID_WORK = 10
         const val ID_WATCHDOG = 20
         const val ID_WA_STALE = 21
+        const val ID_PROOF = 22
+        const val ID_VAULT = 30
     }
 }
