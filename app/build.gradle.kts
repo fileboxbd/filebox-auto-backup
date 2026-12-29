@@ -27,8 +27,8 @@ android {
         applicationId = "shop.fileboxbd.autobackup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.1"
+        versionCode = 8
+        versionName = "1.0.2"
         buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
         buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
     }

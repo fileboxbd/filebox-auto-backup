@@ -23,6 +23,11 @@ class DataBudget @Inject constructor(
         kv.putLong(KEY, mb.toLong())
     }
 
+    /** Owner's choice (29 Dec): backups also run on mobile data, within the daily limit. On unless turned off. */
+    suspend fun mobileOn(): Boolean = kv.getLong(KEY_MOBILE) != 0L
+
+    suspend fun setMobileOn(on: Boolean) = kv.putLong(KEY_MOBILE, if (on) 1 else 0)
+
     suspend fun usedToday(today: String = today()): Long = usage.get(today)?.meteredBytes ?: 0
 
     /** Whether [bytes] more may go over mobile data today. */
@@ -38,6 +43,7 @@ class DataBudget @Inject constructor(
 
     object Rule {
         fun allows(limitMb: Int, used: Long, bytes: Long): Boolean {
+            if (limitMb == UNLIMITED) return true
             if (limitMb <= 0) return false
             return used + bytes <= limitMb * 1024L * 1024L
         }
@@ -46,7 +52,9 @@ class DataBudget @Inject constructor(
     companion object {
         const val KEY = "data_limit_mb"
         const val DEFAULT_MB = 100
-        val CHOICES = listOf(0, 50, 100, 200, 500)
+        const val KEY_MOBILE = "mobile_data_backup"
+        const val UNLIMITED = -1
+        val CHOICES = listOf(0, 50, 100, 200, 500, 1000, 2000, UNLIMITED)
         fun today(): String = LocalDate.now().toString()
     }
 }

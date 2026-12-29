@@ -16,6 +16,7 @@ class EngineTest {
         assertTrue(DataBudget.Rule.allows(50, 45 * mb, 5 * mb))
         assertFalse(DataBudget.Rule.allows(50, 45 * mb, 6 * mb))
         assertFalse(DataBudget.Rule.allows(0, 0, 1))
+        assertTrue(DataBudget.Rule.allows(DataBudget.UNLIMITED, 50L * 1024 * mb, 4L * 1024 * mb))
     }
 
     @Test fun videoWaitsForWifi() {

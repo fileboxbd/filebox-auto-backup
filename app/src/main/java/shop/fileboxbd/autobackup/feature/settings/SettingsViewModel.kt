@@ -37,6 +37,7 @@ class SettingsViewModel @Inject constructor(
     var limitMb by mutableStateOf(DataBudget.DEFAULT_MB); private set
     var autoOn by mutableStateOf(false); private set
     var nightCharging by mutableStateOf(true); private set
+    var mobileOn by mutableStateOf(true); private set
     var sdSet by mutableStateOf(false); private set
     var appLock by mutableStateOf(false); private set
     var pinSet by mutableStateOf(false); private set
@@ -54,6 +55,8 @@ class SettingsViewModel @Inject constructor(
             limitMb = budget.limitMb()
             autoOn = scheduler.isOn()
             nightCharging = scheduler.nightNeedsCharging()
+            mobileOn = budget.mobileOn()
+            if (limitMb == 0) limitMb = DataBudget.DEFAULT_MB.also { budget.setLimitMb(it) } // "off" is now the switch
             sdSet = second.tree() != null
             appLock = pins.appLockOn()
             pinSet = pins.isSet()
@@ -65,6 +68,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             budget.setLimitMb(mb)
             limitMb = mb
+        }
+    }
+
+    fun changeMobile(on: Boolean) {
+        viewModelScope.launch {
+            budget.setMobileOn(on)
+            mobileOn = on
+            if (scheduler.isOn()) {
+                scheduler.scheduleNightBulk()
+                if (on) scheduler.runNow()
+            }
         }
     }
 

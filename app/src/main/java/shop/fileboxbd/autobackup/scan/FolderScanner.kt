@@ -19,6 +19,7 @@ val SCANNED_KINDS = setOf("camera", "screenshot", "document", "download", "custo
 class FolderScanner @Inject constructor(
     private val folders: FolderDao,
     private val files: FileDao,
+    private val kv: shop.fileboxbd.autobackup.core.kv.KeyValueStore,
 ) {
     /** The defaults of screen 08: camera, WhatsApp chat, WhatsApp media, screenshots and documents ticked. */
     /**
@@ -30,18 +31,24 @@ class FolderScanner @Inject constructor(
         val defaults = listOf(
             SourceFolder(kind = "camera", path = File(storage, "DCIM/Camera").path, enabled = true, rule = "any"),
             SourceFolder(kind = "wa_chat", path = "whatsapp:chat", enabled = true, rule = "any"),
-            SourceFolder(kind = "wa_media", path = "whatsapp:media", enabled = true, rule = "wifi"),
+            SourceFolder(kind = "wa_media", path = "whatsapp:media", enabled = true, rule = "any"),
             SourceFolder(kind = "screenshot", path = File(storage, "Pictures/Screenshots").path, enabled = true, rule = "any"),
             SourceFolder(kind = "screenshot", path = File(storage, "DCIM/Screenshots").path, enabled = true, rule = "any"),
             SourceFolder(kind = "document", path = File(storage, "Documents").path, enabled = true, rule = "any"),
             SourceFolder(kind = "pictures", path = File(storage, "Pictures").path, enabled = true, rule = "any"),
-            SourceFolder(kind = "video", path = File(storage, "Movies").path, enabled = true, rule = "wifi"),
-            SourceFolder(kind = "audio", path = File(storage, "Music").path, enabled = true, rule = "wifi"),
+            SourceFolder(kind = "video", path = File(storage, "Movies").path, enabled = true, rule = "any"),
+            SourceFolder(kind = "audio", path = File(storage, "Music").path, enabled = true, rule = "any"),
             SourceFolder(kind = "audio", path = File(storage, "Recordings").path, enabled = true, rule = "any"),
             SourceFolder(kind = "download", path = File(storage, "Download").path, enabled = false, rule = "wifi"),
             SourceFolder(kind = "telegram", path = (if (tgNew.isDirectory) tgNew else File(storage, "Telegram")).path, enabled = false, rule = "wifi"),
         )
         defaults.forEach { folders.insert(it) } // unique path: existing rows are kept as they are
+        // Once: the owner wants mobile data too (29 Dec), so the old Wi-Fi-only defaults are opened up.
+        if (kv.getLong(KEY_MOBILE_MIGRATION) == null) {
+            folders.all().filter { it.rule == "wifi" && it.kind in setOf("wa_media", "video", "audio") }
+                .forEach { folders.update(it.copy(rule = "any")) }
+            kv.putLong(KEY_MOBILE_MIGRATION, 1)
+        }
     }
 
     /** Walks every enabled folder; new files become FOUND, changed ones CHANGED, gone ones are marked. */
@@ -81,5 +88,9 @@ class FolderScanner @Inject constructor(
             }
         }
         found
+    }
+
+    private companion object {
+        const val KEY_MOBILE_MIGRATION = "folders_mobile_v1"
     }
 }

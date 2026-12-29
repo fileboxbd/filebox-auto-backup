@@ -81,7 +81,7 @@ class RestoreViewModel @Inject constructor(
         if (device.installed(a) && root != null && WaLayout.chatFiles(root).isNotEmpty()) {
             val m = repo.takeSnapshot(a, root, ::show)
             check(repo.verify(m, ::show)) { "safety copy did not verify" }
-            repo.uploadMedia(a, root, ::show)
+            repo.uploadMedia(a, root, onStatus = ::show)
             val left = repo.pendingMedia(a, root).size
             if (left > 0) {
                 problem = "${BanglaFormat.count(left.toLong())} মিডিয়া ফাইল এখনো ওঠেনি। সেগুলো না উঠলে আনইনস্টল করা নিরাপদ নয়।"

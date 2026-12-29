@@ -187,7 +187,13 @@ class WaRepo @Inject constructor(
     }
 
     /** Uploads WhatsApp media that is not up yet, folder structure kept (section 8.5). */
-    suspend fun uploadMedia(app: WaApp, root: File, onStatus: (String, Float?) -> Unit): Int = lock.withLock {
+    suspend fun uploadMedia(
+        app: WaApp,
+        root: File,
+        allow: suspend (Long) -> Boolean = { true },
+        used: suspend (Long) -> Unit = {},
+        onStatus: (String, Float?) -> Unit,
+    ): Int = lock.withLock {
         withContext(Dispatchers.IO) {
             val chatId = groups.ensureGroup().chatId
             val dev = deviceId()
@@ -197,6 +203,7 @@ class WaRepo @Inject constructor(
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue
+                if (!allow(file.length())) continue // over today's mobile data limit
                 val r = uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId) { p ->
                     if (p is shop.fileboxbd.autobackup.telegram.TransferProgress.Sending && p.total > 0) {
                         shop.fileboxbd.autobackup.engine.Progress.show(
@@ -205,6 +212,7 @@ class WaRepo @Inject constructor(
                     }
                 }
                 shop.fileboxbd.autobackup.engine.Progress.show(null)
+                used(file.length())
                 if (!r.verified) continue
                 runCatching {
                     list.record(

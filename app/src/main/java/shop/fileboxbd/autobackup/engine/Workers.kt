@@ -97,8 +97,10 @@ class WhatsAppNightWorker @AssistedInject constructor(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
-            if (!metered && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
-                runCatching { repo.uploadMedia(app, root) { _, _ -> } }
+            if ((!metered || budget.mobileOn()) && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
+                runCatching {
+                    repo.uploadMedia(app, root, allow = { if (metered) budget.allows(it) else true }, used = { budget.record(it, metered) }) { _, _ -> }
+                }
             }
         }
         return Result.success()

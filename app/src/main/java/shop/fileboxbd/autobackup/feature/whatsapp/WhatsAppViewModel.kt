@@ -101,7 +101,7 @@ class WhatsAppViewModel @Inject constructor(
     }
 
     fun uploadMedia(app: WaApp) = act {
-        val n = repo.uploadMedia(app, rootOf(app), ::show)
+        val n = repo.uploadMedia(app, rootOf(app), onStatus = ::show)
         good = true
         message = if (n == 0) "সব মিডিয়া আগেই উঠে আছে।" else "${BanglaFormat.count(n.toLong())} মিডিয়া ফাইল দেখা হয়েছে ও উঠেছে।"
     }

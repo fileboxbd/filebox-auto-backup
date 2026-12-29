@@ -56,7 +56,9 @@ class BackupRunner @Inject constructor(
         if (scanFirst) scanner.scan()
         val metered = device.onMeteredNetwork()
         val firstDone = kv.getLong(KEY_FIRST_DONE) != null
-        if (metered && !firstDone) return@withContext RunOutcome.WAIT_WIFI // first full backup only on Wi-Fi
+        val mobileOn = budget.mobileOn()
+        // Mobile data backup turned off: everything waits for Wi-Fi.
+        if (metered && !mobileOn) return@withContext RunOutcome.WAIT_WIFI
 
         val chatId = groups.ensureGroup().chatId
         val dev = kv.getString("device_id") ?: java.util.UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
@@ -67,14 +69,18 @@ class BackupRunner @Inject constructor(
             .sortedBy { (f, folder) -> Priority.rank(folder.kind, f.relPath) }
 
         var skippedForWifi = false
+        var skippedForBudget = false
         for ((f, folder) in queue) {
             if (System.currentTimeMillis() > deadline) return@withContext RunOutcome.MORE
             if (Progress.paused.value) return@withContext RunOutcome.DONE
-            if (metered && !Priority.allowedOnMobile(folder.kind, f.relPath, folder.rule)) {
+            if (metered && folder.rule == "wifi") {
                 skippedForWifi = true
                 continue
             }
-            if (metered && !budget.allows(f.size)) return@withContext RunOutcome.BUDGET_USED
+            if (metered && !budget.allows(f.size)) {
+                skippedForBudget = true // a big one may not fit; smaller ones still can
+                continue
+            }
             val file = File(folder.path, f.relPath)
             if (!file.isFile) {
                 files.update(f.copy(deletedLocally = true))
@@ -103,7 +109,11 @@ class BackupRunner @Inject constructor(
             kv.putLong(KEY_FIRST_DONE, System.currentTimeMillis())
         }
         kv.putLong(KEY_LAST_RUN, System.currentTimeMillis())
-        if (skippedForWifi) RunOutcome.WAIT_WIFI else RunOutcome.DONE
+        when {
+            skippedForBudget -> RunOutcome.BUDGET_USED
+            skippedForWifi -> RunOutcome.WAIT_WIFI
+            else -> RunOutcome.DONE
+        }
     }
 
     private suspend fun backupOne(f: LocalFile, file: File, storage: File, chatId: Long, dev: String, metered: Boolean, kind: String = "") {

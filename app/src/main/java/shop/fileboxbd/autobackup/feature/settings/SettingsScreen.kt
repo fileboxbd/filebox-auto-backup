@@ -75,27 +75,33 @@ fun SettingsScreen(
         vm.message?.let { Note(it) { vm.message = null } }
 
         FbCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Title("মোবাইল ডেটাতেও ব্যাকআপ")
+                    Muted(if (vm.mobileOn) "Wi-Fi না থাকলে মোবাইল ডেটায় উঠবে, নিচের দৈনিক সীমার মধ্যে।" else "শুধু Wi-Fi পেলে উঠবে।")
+                }
+                Switch(checked = vm.mobileOn, onCheckedChange = vm::changeMobile)
+            }
+        }
+
+        if (vm.mobileOn) FbCard {
             Muted("মোবাইল ডেটায় দিনে সর্বোচ্চ")
             Text(
-                if (vm.limitMb == 0) "বন্ধ" else BanglaFormat.number(vm.limitMb.toLong()) + " MB",
+                limitLabel(vm.limitMb),
                 style = MaterialTheme.typography.displaySmall, color = c.text, fontWeight = FontWeight.Bold,
             )
-            Muted(
-                if (vm.limitMb == 0) "মোবাইল ডেটায় কিছুই উঠবে না, সব Wi-Fi-র অপেক্ষায় থাকবে।"
-                else "আজ গেছে ${BanglaFormat.size(used?.meteredBytes ?: 0)}। সীমা বদলালে সঙ্গে সঙ্গে কার্যকর।",
-            )
+            Muted("আজ গেছে ${BanglaFormat.size(used?.meteredBytes ?: 0)}। সীমা বদলালে সঙ্গে সঙ্গে কার্যকর। সীমা শেষ হলে বাকিটা Wi-Fi-তে বা পরের দিন উঠবে।")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DataBudget.CHOICES.forEach { mb ->
-                    Choice(if (mb == 0) "বন্ধ" else BanglaFormat.number(mb.toLong()) + " MB", vm.limitMb == mb) { vm.setLimit(mb) }
-                }
+                DataBudget.CHOICES.filter { it != 0 }.forEach { mb -> Choice(limitLabel(mb), vm.limitMb == mb) { vm.setLimit(mb) } }
             }
+            if (vm.limitMb == DataBudget.UNLIMITED) Muted("সীমা নেই মানে বড় ভিডিওও মোবাইল ডেটায় উঠবে। আপনার ডেটা প্যাক দেখে নিন।")
         }
 
         FbCard {
             Title("MB কম থাকলে আগে যাবে")
             PriorityRow("১", "ডকুমেন্ট", "সবচেয়ে হালকা")
             PriorityRow("২", "নতুন ছবি", "সীমা শেষ হওয়া পর্যন্ত")
-            PriorityRow("৩", "ভিডিও", "Wi-Fi-র অপেক্ষায় থাকবে")
+            PriorityRow("৩", "ভিডিও", "সবার শেষে, সীমায় জায়গা থাকলে")
         }
 
         FbCard {
@@ -189,6 +195,12 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+private fun limitLabel(mb: Int): String = when {
+    mb == DataBudget.UNLIMITED -> "সীমা নেই"
+    mb >= 1000 -> BanglaFormat.number((mb / 1000).toLong()) + " GB"
+    else -> BanglaFormat.number(mb.toLong()) + " MB"
 }
 
 @Composable

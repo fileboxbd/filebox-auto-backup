@@ -115,7 +115,7 @@ fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: Fo
         }
         if (onNext != null) {
             PrimaryButton("পরের ধাপ", enabled = chosen.isNotEmpty()) { onNext() }
-            Muted("প্রথমবার শুধু Wi-Fi-তে উঠবে", Modifier.align(Alignment.CenterHorizontally))
+            Muted("Wi-Fi না থাকলে মোবাইল ডেটায়ও উঠবে, দিনে ১০০ MB পর্যন্ত। সেটিংসে বদলানো যায়।", Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }

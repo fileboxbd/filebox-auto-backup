@@ -152,7 +152,8 @@ class Scheduler @Inject constructor(
      * the person turned that off). Periodic, so it never has to be set again by hand.
      */
     suspend fun scheduleNightBulk(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
-        val c = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(nightNeedsCharging()).build()
+        val net = if (kv.getLong(DataBudget.KEY_MOBILE) != 0L) NetworkType.CONNECTED else NetworkType.UNMETERED
+        val c = Constraints.Builder().setRequiredNetworkType(net).setRequiresCharging(nightNeedsCharging()).build()
         wm.enqueueUniquePeriodicWork(
             "night-bulk-daily", policy,
             PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
