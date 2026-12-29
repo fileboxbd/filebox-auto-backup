@@ -1,0 +1,320 @@
+package shop.fileboxbd.autobackup.whatsapp
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.scan.Hasher
+import shop.fileboxbd.autobackup.telegram.Downloader
+import shop.fileboxbd.autobackup.telegram.FileSource
+import shop.fileboxbd.autobackup.telegram.GroupRepo
+import shop.fileboxbd.autobackup.telegram.RemoteIndex
+import shop.fileboxbd.autobackup.telegram.TransferProgress
+import shop.fileboxbd.autobackup.telegram.Uploader
+import java.io.File
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class ManifestFile(val rel: String, val size: Long, val sha256: String, val messageIds: List<Long>)
+
+data class Manifest(
+    val id: String,
+    val pkg: String,
+    val takenAt: Long,
+    val waBackupTime: Long,
+    val cryptExt: String?,
+    val state: String,
+    val files: List<ManifestFile>,
+) {
+    val totalSize: Long get() = files.sumOf { it.size }
+    val verified: Boolean get() = state == VERIFIED
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id); put("pkg", pkg); put("takenAt", takenAt); put("waBackupTime", waBackupTime)
+        put("cryptExt", cryptExt ?: ""); put("state", state)
+        put("files", JSONArray().apply {
+            files.forEach { f ->
+                put(JSONObject().apply {
+                    put("p", f.rel); put("s", f.size); put("h", f.sha256)
+                    put("m", JSONArray().apply { f.messageIds.forEach { put(it) } })
+                })
+            }
+        })
+    }
+
+    companion object {
+        const val UPLOADED = "UPLOADED"
+        const val VERIFIED = "VERIFIED"
+
+        fun parse(o: JSONObject): Manifest {
+            val arr = o.getJSONArray("files")
+            val files = (0 until arr.length()).map { i ->
+                val f = arr.getJSONObject(i)
+                val m = f.getJSONArray("m")
+                ManifestFile(f.getString("p"), f.getLong("s"), f.getString("h"), (0 until m.length()).map { m.getLong(it) })
+            }
+            return Manifest(
+                o.getString("id"), o.getString("pkg"), o.getLong("takenAt"), o.optLong("waBackupTime"),
+                o.optString("cryptExt").ifEmpty { null }, o.optString("state", UPLOADED), files,
+            )
+        }
+    }
+}
+
+/** Chat snapshots, WhatsApp media and the restore helpers (section 8). Stage 2: plain and manual. */
+@Singleton
+class WaRepo @Inject constructor(
+    @ApplicationContext private val ctx: Context,
+    private val groups: GroupRepo,
+    private val uploader: Uploader,
+    private val downloader: Downloader,
+    private val index: RemoteIndex,
+    private val kv: KeyValueStore,
+) {
+    private val base = File(ctx.filesDir, "wa")
+    private val manifests = File(base, "snapshots")
+    private val lock = Mutex()
+    private val maker = SnapshotMaker()
+
+    // ---- local records ----
+
+    fun snapshots(): List<Manifest> = (manifests.listFiles() ?: emptyArray())
+        .filter { it.name.endsWith(".json") }
+        .mapNotNull { runCatching { Manifest.parse(JSONObject(it.readText())) }.getOrNull() }
+        .sortedByDescending { it.takenAt }
+
+    private fun save(m: Manifest) {
+        manifests.mkdirs()
+        File(manifests, "${m.pkg}_${m.id}.json").writeText(m.toJson().toString())
+    }
+
+    private fun readMap(name: String): JSONObject {
+        val f = File(base, name)
+        return if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() } else JSONObject()
+    }
+
+    private fun writeMap(name: String, o: JSONObject) {
+        base.mkdirs()
+        val tmp = File(base, "$name.tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(File(base, name))
+    }
+
+    private fun ids(a: JSONArray?): List<Long> = if (a == null) emptyList() else (0 until a.length()).map { a.getLong(it) }
+
+    private fun mediaKey(app: WaApp, f: WaFile) = "${app.pkg}|${f.rel}|${f.size}|${f.mtime / 1000}"
+
+    suspend fun deviceId(): String = kv.getString("device_id")
+        ?: UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
+
+    suspend fun savePhone(app: WaApp, phone: String) = kv.putString("wa_phone_${app.pkg}", phone)
+    suspend fun phone(app: WaApp): String? = kv.getString("wa_phone_${app.pkg}")
+
+    // ---- chat snapshot ----
+
+    /** Makes a snapshot, uploads what is new (same SHA-256 is not sent twice), then its manifest. */
+    suspend fun takeSnapshot(app: WaApp, root: File, onStatus: (String, Float?) -> Unit): Manifest = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val chatId = groups.ensureGroup().chatId
+            val dev = deviceId()
+            onStatus("চ্যাটের ফাইল স্থির হওয়ার অপেক্ষা (১ মিনিট)", null)
+            val local = maker.make(app, root, File(ctx.cacheDir, "wa-snap")) { s ->
+                if (s == "COPYING") onStatus("চ্যাটের ফাইল কপি হচ্ছে", null)
+            }
+            try {
+                val uploaded = readMap("uploaded.json")
+                val files = local.files.mapIndexed { i, f ->
+                    val known = ids(uploaded.optJSONArray(f.sha256))
+                    val msgIds = known.ifEmpty {
+                        onStatus("তোলা হচ্ছে ${i + 1}/${local.files.size}: ${f.rel.substringAfterLast('/')}", null)
+                        val r = uploader.upload(FileSource(File(local.dir, f.rel)), "${app.pkg}/${f.rel}", "wa_chat", dev, chatId) { p ->
+                            if (p is TransferProgress.Sending) onStatus("তোলা হচ্ছে ${i + 1}/${local.files.size}", frac(p.done, p.total))
+                        }
+                        check(r.verified) { "size mismatch after upload" }
+                        r.parts.map { it.messageId }.also { uploaded.put(f.sha256, JSONArray(it)); writeMap("uploaded.json", uploaded) }
+                    }
+                    ManifestFile(f.rel, f.size, f.sha256, msgIds)
+                }
+                val m = Manifest(local.id, app.pkg, local.takenAt, local.waBackupTime, local.cryptExt, Manifest.UPLOADED, files)
+                val mf = File(local.dir.parentFile, "${local.id}.json").apply { writeText(m.toJson().toString()) }
+                uploader.upload(FileSource(mf), "${app.pkg}/.snapshots/${local.id}.json", "wa_chat", dev, chatId)
+                mf.delete()
+                save(m)
+                m
+            } finally {
+                local.dir.deleteRecursively()
+            }
+        }
+    }
+
+    /** Downloads every file of a snapshot again and compares SHA-256 (section 6: only then VERIFIED). */
+    suspend fun verify(m: Manifest, onStatus: (String, Float?) -> Unit): Boolean = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val chatId = groups.ensureGroup().chatId
+            val tmp = File(ctx.cacheDir, "wa-verify").apply { mkdirs() }
+            var ok = true
+            for ((i, f) in m.files.distinctBy { it.sha256 }.withIndex()) {
+                val out = File(tmp, f.sha256)
+                try {
+                    val r = downloader.download(chatId, f.messageIds, out) { p ->
+                        if (p is TransferProgress.Receiving) onStatus("যাচাই ${i + 1}/${m.files.size}", frac(p.done, p.total))
+                    }
+                    if (r.sha256 != f.sha256) ok = false
+                } finally {
+                    out.delete()
+                }
+            }
+            if (ok) save(m.copy(state = Manifest.VERIFIED))
+            ok
+        }
+    }
+
+    // ---- media ----
+
+    fun pendingMedia(app: WaApp, root: File): List<WaFile> {
+        val reg = readMap("media.json")
+        return WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
+    }
+
+    /** Uploads WhatsApp media that is not up yet, folder structure kept (section 8.5). */
+    suspend fun uploadMedia(app: WaApp, root: File, onStatus: (String, Float?) -> Unit): Int = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val chatId = groups.ensureGroup().chatId
+            val dev = deviceId()
+            val reg = readMap("media.json")
+            val todo = WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
+            for ((i, f) in todo.withIndex()) {
+                onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
+                val file = File(root, f.rel)
+                if (!file.exists()) continue
+                val r = uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId)
+                if (!r.verified) continue
+                reg.put(mediaKey(app, f), JSONObject().put("h", r.sha256).put("m", JSONArray(r.parts.map { it.messageId })))
+                writeMap("media.json", reg)
+            }
+            todo.size
+        }
+    }
+
+    // ---- new phone: read everything back from captions ----
+
+    suspend fun syncFromTelegram(onStatus: (String, Float?) -> Unit): Int = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val chatId = groups.ensureGroup().chatId
+            val items = index.scan(chatId) { n -> onStatus("Telegram-এর তালিকা পড়া হচ্ছে ($n)", null) }
+            val uploaded = readMap("uploaded.json")
+            val media = readMap("media.json")
+            val known = snapshots().map { "${it.pkg}_${it.id}" }.toSet()
+            // Group parts of the same file by SHA-256, in part order.
+            val bySha = items.groupBy { it.caption.sha256 to it.caption.kind }
+            for ((key, parts) in bySha) {
+                val (sha, kind) = key
+                val sorted = parts.sortedBy { it.caption.part }
+                val first = sorted.first().caption
+                if (sorted.size != first.partTotal) continue // incomplete upload
+                val msgIds = sorted.map { it.messageId }
+                when (kind) {
+                    "wa_chat" -> if ("/.snapshots/" in first.path) {
+                        val pkg = first.path.substringBefore('/')
+                        val id = first.path.substringAfterLast('/').removeSuffix(".json")
+                        if ("${pkg}_$id" !in known) {
+                            val out = File(ctx.cacheDir, "manifest-$id.json")
+                            try {
+                                val r = downloader.download(chatId, msgIds, out)
+                                if (r.matches) save(Manifest.parse(JSONObject(out.readText())))
+                            } finally {
+                                out.delete()
+                            }
+                        }
+                    } else if (!uploaded.has(sha)) {
+                        uploaded.put(sha, JSONArray(msgIds))
+                    }
+                    "wa_media" -> {
+                        val pkg = first.path.substringBefore('/')
+                        val rel = first.path.substringAfter('/')
+                        media.put("$pkg|$rel|${first.size}|${first.mtime}", JSONObject().put("h", sha).put("m", JSONArray(msgIds)))
+                    }
+                }
+            }
+            writeMap("uploaded.json", uploaded)
+            writeMap("media.json", media)
+            snapshots().size
+        }
+    }
+
+    // ---- restore steps (section 8.7) ----
+
+    fun stagingDir(m: Manifest) = File(ctx.filesDir, "wa-restore/${m.pkg}_${m.id}")
+
+    /** Step 2: the whole set of the chosen day, every SHA-256 checked. */
+    suspend fun downloadSnapshot(m: Manifest, onStatus: (String, Float?) -> Unit) = withContext(Dispatchers.IO) {
+        val chatId = groups.ensureGroup().chatId
+        val dir = stagingDir(m).apply { mkdirs() }
+        for ((i, f) in m.files.withIndex()) {
+            val out = File(dir, f.rel)
+            if (out.exists() && out.length() == f.size && Hasher.sha256(out) == f.sha256) continue
+            val r = downloader.download(chatId, f.messageIds, out) { p ->
+                if (p is TransferProgress.Receiving) onStatus("নামানো হচ্ছে ${i + 1}/${m.files.size}", frac(p.done, p.total))
+            }
+            check(r.sha256 == f.sha256) { "SHA-256 mismatch for ${f.rel}" }
+        }
+    }
+
+    /** Step 4: old Databases/ is moved aside, never deleted; every file checked again after writing. */
+    suspend fun placeFiles(m: Manifest, target: File, now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        val dir = stagingDir(m)
+        target.mkdirs()
+        for (top in listOf(WaLayout.DATABASES, WaLayout.BACKUPS)) {
+            val old = File(target, top)
+            if (old.exists()) {
+                val aside = File(target, "$top.before-$now")
+                check(old.renameTo(aside)) { "could not move old $top aside" }
+            }
+        }
+        for (f in m.files) {
+            val src = File(dir, f.rel)
+            val dst = File(target, f.rel)
+            dst.parentFile?.mkdirs()
+            src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 1 shl 20) } }
+            check(Hasher.sha256(dst) == f.sha256) { "file changed while writing: ${f.rel}" }
+        }
+        // Guard against WhatsApp/WhatsApp/Databases style mistakes.
+        check(File(target, WaLayout.DATABASES).isDirectory) { "Databases folder missing" }
+    }
+
+    /** Step 7: only what is missing comes back; existing files are never overwritten. */
+    suspend fun restoreMissingMedia(app: WaApp, target: File, onStatus: (String, Float?) -> Unit): Int = withContext(Dispatchers.IO) {
+        val chatId = groups.ensureGroup().chatId
+        val reg = readMap("media.json")
+        val todo = reg.keys().asSequence().filter { it.startsWith(app.pkg + "|") }.toList()
+        var restored = 0
+        for ((i, k) in todo.withIndex()) {
+            val parts = k.split("|")
+            if (parts.size < 4) continue
+            val dst = File(target, parts[1])
+            if (dst.exists()) continue
+            onStatus("মিডিয়া ফেরত আসছে ${i + 1}/${todo.size}", null)
+            val o = reg.getJSONObject(k)
+            val r = downloader.download(chatId, ids(o.optJSONArray("m")), dst)
+            if (r.sha256 == o.optString("h")) {
+                parts[3].toLongOrNull()?.let { dst.setLastModified(it * 1000) }
+                restored++
+            } else {
+                dst.delete()
+            }
+        }
+        restored
+    }
+
+    fun cleanup(m: Manifest) {
+        stagingDir(m).deleteRecursively()
+    }
+
+    private fun frac(done: Long, total: Long) = if (total <= 0) null else (done.toFloat() / total).coerceIn(0f, 1f)
+}

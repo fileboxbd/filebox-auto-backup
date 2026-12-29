@@ -24,6 +24,8 @@ import shop.fileboxbd.autobackup.core.ui.FbIcons
 import shop.fileboxbd.autobackup.feature.home.HomeScreen
 import shop.fileboxbd.autobackup.feature.placeholder.ComingSoonScreen
 import shop.fileboxbd.autobackup.feature.tgtest.TgTestScreen
+import shop.fileboxbd.autobackup.feature.whatsapp.RestoreScreen
+import shop.fileboxbd.autobackup.feature.whatsapp.WhatsAppScreen
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -74,7 +76,8 @@ fun AppNav() {
             composable("home") { HomeScreen(onTelegramTest = { nav.navigate("tgtest") }) }
             composable("tgtest") { TgTestScreen() }
             composable("files") { ComingSoonScreen("ফাইল", "খোঁজা ও নামানো আসবে ধাপ ৫-এ") }
-            composable("whatsapp") { ComingSoonScreen("WhatsApp", "চ্যাটের কপি আসবে ধাপ ২-এ") }
+            composable("whatsapp") { WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }) }
+            composable("restore/{key}") { RestoreScreen(onDone = { nav.popBackStack() }) }
             composable("papers") { ComingSoonScreen("জরুরি কাগজ", "আসবে ধাপ ৬-এ") }
         }
     }

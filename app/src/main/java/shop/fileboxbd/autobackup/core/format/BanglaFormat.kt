@@ -37,4 +37,11 @@ object BanglaFormat {
     }
 
     fun percent(p: Int): String = digits(p.toString()) + "%"
+
+    /** 1798452553000 -> "২৮ ডিসেম্বর, ২:১০ AM" style text. */
+    fun dateTime(millis: Long): String =
+        digits(java.text.SimpleDateFormat("d MMMM, h:mm a", java.util.Locale("bn", "BD")).format(java.util.Date(millis)))
+
+    fun date(millis: Long): String =
+        digits(java.text.SimpleDateFormat("d MMMM", java.util.Locale("bn", "BD")).format(java.util.Date(millis)))
 }

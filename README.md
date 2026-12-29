@@ -28,6 +28,18 @@ ABI split APKs (arm64-v8a, armeabi-v7a) plus one universal APK.
   permanent message id from `updateMessageSendSucceeded`, flood wait handling.
 - Download, join parts, SHA-256 check against the caption. Test screen on the home tab.
 
+## Stage 2 (WhatsApp proof, plain UI)
+- No WhatsApp login, no reading or changing of backup files. Finds `com.whatsapp` and
+  `com.whatsapp.w4b`, both the new (`Android/media/...`) and old paths, picks the newest msgstore.
+- Snapshot = all of `Databases/` and `Backups/` (msgstore-increment files included): fingerprint,
+  60 s settle, copy, SHA-256, fingerprint again. Same SHA-256 is not uploaded twice. A manifest
+  (`<pkg>/.snapshots/<id>.json`) is uploaded last; verify downloads everything again.
+- Media upload with folder structure, without `.Statuses`, `.trash` and hidden files.
+- Restore follows section 8.7 step by step, saved after each step. Old `Databases/` is moved to
+  `Databases.before-<time>`, never deleted. Uninstall is blocked while media is not uploaded.
+- New phone: "Telegram থেকে আনুন" rebuilds the list from captions and manifests.
+- Needs phone tests (section 8.8) before stage 3 features are relied on.
+
 ## Secrets (never in code)
 Read from `local.properties` on a PC, or from environment variables / GitHub Secrets:
 `TG_API_ID`, `TG_API_HASH`, `FILEBOX_KEYSTORE_FILE`, `FILEBOX_KEYSTORE_PASSWORD`,
