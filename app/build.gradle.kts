@@ -27,8 +27,8 @@ android {
         applicationId = "shop.fileboxbd.autobackup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.0.2-stage0"
+        versionCode = 3
+        versionName = "0.1.0-stage1"
         buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
         buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
     }
@@ -72,6 +72,14 @@ android {
         compose = true
         buildConfig = true
     }
+    // TDLib, built by scripts/build-tdlib.sh (Java interface + libtdjni.so).
+    sourceSets {
+        getByName("main") {
+            java.srcDir("tdlib-prebuilt/java")
+            jniLibs.srcDir("tdlib-prebuilt/jniLibs")
+        }
+    }
+
     packaging {
         jniLibs { useLegacyPackaging = false } // keeps .so files uncompressed and 16 KB aligned
     }
@@ -90,6 +98,9 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.annotation)
+    implementation(libs.zxing.core)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)

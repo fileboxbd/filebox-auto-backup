@@ -23,6 +23,7 @@ import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
 import shop.fileboxbd.autobackup.core.ui.FbIcons
 import shop.fileboxbd.autobackup.feature.home.HomeScreen
 import shop.fileboxbd.autobackup.feature.placeholder.ComingSoonScreen
+import shop.fileboxbd.autobackup.feature.tgtest.TgTestScreen
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -70,7 +71,8 @@ fun AppNav() {
         },
     ) { padding ->
         NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-            composable("home") { HomeScreen() }
+            composable("home") { HomeScreen(onTelegramTest = { nav.navigate("tgtest") }) }
+            composable("tgtest") { TgTestScreen() }
             composable("files") { ComingSoonScreen("ফাইল", "খোঁজা ও নামানো আসবে ধাপ ৫-এ") }
             composable("whatsapp") { ComingSoonScreen("WhatsApp", "চ্যাটের কপি আসবে ধাপ ২-এ") }
             composable("papers") { ComingSoonScreen("জরুরি কাগজ", "আসবে ধাপ ৬-এ") }

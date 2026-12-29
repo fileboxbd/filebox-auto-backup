@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dagger.hilt.android.AndroidEntryPoint
 import shop.fileboxbd.autobackup.core.theme.FileBoxTheme
-import shop.fileboxbd.autobackup.nav.AppNav
+import shop.fileboxbd.autobackup.nav.AppRoot
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             FileBoxTheme {
-                AppNav()
+                AppRoot()
             }
         }
     }

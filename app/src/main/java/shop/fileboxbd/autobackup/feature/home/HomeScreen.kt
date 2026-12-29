@@ -46,7 +46,7 @@ import shop.fileboxbd.autobackup.core.ui.FbIcons
 
 /** Stage 0: the home screen with no backup yet. Real numbers arrive in stage 1 onward. */
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
+fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
     val c = LocalFileBoxColors.current
     Column(
         modifier
@@ -68,9 +68,9 @@ fun HomeScreen(modifier: Modifier = Modifier) {
         ) {
             Icon(FbIcons.Info, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f)) {
-                Text("এখনো কোনো কপি নেই", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Telegram যুক্ত হয়েছে", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Text(
-                    "লগইন আর ফোল্ডার বাছাইয়ের পর ব্যাকআপ নিজে নিজে চলবে",
+                    "এখনো কোনো ফাইলের কপি নেই। ফোল্ডার বাছাই আসবে পরের ধাপে।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.textMuted,
                 )
@@ -82,14 +82,13 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Telegram লগইন আসবে পরের আপডেটে",
+                "একটা ফাইল তুলে আর নামিয়ে মিলিয়ে দেখুন",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textMuted,
                 modifier = Modifier.weight(1f),
             )
             Button(
-                onClick = {},
-                enabled = false,
+                onClick = onTelegramTest,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -97,7 +96,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
                     contentColor = if (c.dark) Color(0xFF1A1A1A) else Color.White,
                 ),
             ) {
-                Text("লগইন করুন", style = MaterialTheme.typography.labelLarge)
+                Text("পরীক্ষা করুন", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -196,14 +195,14 @@ private fun FolderStack() {
                     .background(BrandRedDark),
             )
             Text(
-                "শুরু করা বাকি",
+                "Telegram যুক্ত",
                 style = MaterialTheme.typography.displayMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 14.dp),
             )
             Text(
-                "Telegram-এ লগইন করলে ব্যাকআপ শুরু হবে",
+                "অটো ব্যাকআপ চালু হবে পরের ধাপগুলোতে",
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -220,7 +219,7 @@ private fun FolderStack() {
             ) {
                 Icon(FbIcons.CheckCircle, contentDescription = null, tint = Color(0xFF006A42), modifier = Modifier.size(24.dp))
                 Text(
-                    "অ্যাপের ভিত্তি তৈরি, ফোনে খুলছে",
+                    "Telegram-এ লগইন হয়েছে",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color(0xFF1A1A1A),
                     modifier = Modifier.weight(1f),

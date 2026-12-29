@@ -5,10 +5,14 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+env:
+  # TDLib 1.8.73, pinned. Change this to update TDLib.
+  TDLIB_COMMIT: 61f2c63ee8aa0020f00d1d937b3eefb47a466767
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -21,6 +25,30 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Restore TDLib
+        id: tdlib
+        uses: actions/cache/restore@v4
+        with:
+          path: app/tdlib-prebuilt
+          key: tdlib-${{ env.TDLIB_COMMIT }}-ndk23-api26-v1
+
+      - name: Build TDLib (first time only, takes long)
+        if: steps.tdlib.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gperf php-cli > /dev/null
+          ./scripts/build-tdlib.sh "$TDLIB_COMMIT"
+
+      - name: Save TDLib
+        if: steps.tdlib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/tdlib-prebuilt
+          key: tdlib-${{ env.TDLIB_COMMIT }}-ndk23-api26-v1
+
+      - name: TDLib checksums
+        run: cat app/tdlib-prebuilt/SHA256SUMS
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -44,7 +72,9 @@ jobs:
           FILEBOX_KEYSTORE_PASSWORD: ${{ secrets.FILEBOX_KEYSTORE_PASSWORD }}
           FILEBOX_KEY_ALIAS: ${{ secrets.FILEBOX_KEY_ALIAS }}
           FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          if [ -z "$TG_API_ID" ]; then echo "::warning::TG_API_ID secret is missing, login will not work in this APK"; fi
+          ./gradlew --no-daemon assembleRelease
 
       - name: Check 16 KB alignment
         run: |
@@ -54,8 +84,9 @@ jobs:
             "$ZA" -c -P 16 -v 4 "$f" | tail -1
           done
 
+      # The repository is public, so keep the APKs (which hold api_id) for one day only.
       - uses: actions/upload-artifact@v4
         with:
           name: filebox-auto-backup-apk
           path: app/build/outputs/apk/release/*.apk
-          retention-days: 14
+          retention-days: 1
