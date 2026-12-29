@@ -152,7 +152,7 @@ class PapersViewModel @Inject constructor(
         stage = PapersStage.OPEN
     }
 
-    fun setBiometric(on: Boolean) {
+    fun changeBiometric(on: Boolean) {
         viewModelScope.launch {
             pins.setBiometric(on)
             biometric = on

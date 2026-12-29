@@ -181,7 +181,7 @@ private fun OpenList(vm: PapersViewModel) {
         if (biometricAvailable(ctx)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Body("আঙুলের ছাপ দিয়েও খোলা যাবে", Modifier.weight(1f))
-                Switch(checked = vm.biometric, onCheckedChange = vm::setBiometric)
+                Switch(checked = vm.biometric, onCheckedChange = vm::changeBiometric)
             }
         }
         Muted("কাগজ খুললে স্ক্রিনশট বন্ধ থাকে। অ্যাপ থেকে বের হলেই আবার তালা।")

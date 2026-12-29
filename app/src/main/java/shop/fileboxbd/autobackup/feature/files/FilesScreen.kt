@@ -101,7 +101,7 @@ class FilesViewModel @Inject constructor(
         }
     }
 
-    fun setQuery(s: String) {
+    fun onQuery(s: String) {
         query = s
         q.value = s.trim()
     }
@@ -152,7 +152,7 @@ fun FilesScreen(startType: String? = null, vm: FilesViewModel = hiltViewModel())
     FbScreen("ফাইল") {
         OutlinedTextField(
             value = vm.query,
-            onValueChange = vm::setQuery,
+            onValueChange = vm::onQuery,
             leadingIcon = { Icon(FbIcons.Search, contentDescription = null) },
             placeholder = { Text("নাম বা ফোল্ডার দিয়ে খুঁজুন") },
             singleLine = true,

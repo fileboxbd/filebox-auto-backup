@@ -68,7 +68,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setNightCharging(on: Boolean) {
+    fun changeNightCharging(on: Boolean) {
         viewModelScope.launch {
             scheduler.setNightNeedsCharging(on)
             nightCharging = on
@@ -102,7 +102,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setAppLock(on: Boolean) {
+    fun changeAppLock(on: Boolean) {
         viewModelScope.launch {
             if (on && !pins.isSet()) {
                 message = "আগে কাগজ পাতায় গিয়ে ৬ সংখ্যার PIN ঠিক করুন।"

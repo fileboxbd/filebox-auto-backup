@@ -106,7 +106,7 @@ fun SettingsScreen(
                     Body("শুধু চার্জে থাকলে")
                     Muted("ব্যাটারি ২০%-এর নিচে নামলে থামবে")
                 }
-                Switch(checked = vm.nightCharging, onCheckedChange = vm::setNightCharging)
+                Switch(checked = vm.nightCharging, onCheckedChange = vm::changeNightCharging)
             }
         }
 
@@ -158,7 +158,7 @@ fun SettingsScreen(
                     Title("অ্যাপ লক")
                     Muted(if (vm.pinSet) "অ্যাপ খুলতে আপনার ৬ সংখ্যার PIN বা আঙুলের ছাপ লাগবে।" else "আগে কাগজ পাতায় PIN ঠিক করুন।")
                 }
-                Switch(checked = vm.appLock, onCheckedChange = vm::setAppLock)
+                Switch(checked = vm.appLock, onCheckedChange = vm::changeAppLock)
             }
         }
 
