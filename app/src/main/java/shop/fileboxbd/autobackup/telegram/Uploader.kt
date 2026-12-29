@@ -40,10 +40,15 @@ class Uploader @Inject constructor(
             onProgress(TransferProgress.Preparing(i + 1, total))
             val direct = if (total == 1) src.localPath else null
             val temp = if (direct == null) writePart(src, range.first, len, sha, i, total) else null
+            // Telegram's own small preview, so the files screen can show the picture later.
+            val thumb = if (i == 0 && kind != "vault" && src.localPath != null) {
+                runCatching { shop.fileboxbd.autobackup.core.media.Thumbs.jpegFor(java.io.File(src.localPath!!), dirs.cache) }.getOrNull()
+            } else null
             try {
                 val caption = Caption(kind, deviceId, relPath, size, src.mtime, sha, i + 1, total).toJson()
-                parts += sendPart(chatId, direct ?: temp!!.absolutePath, caption, i + 1, total, len, onProgress)
+                parts += sendPart(chatId, direct ?: temp!!.absolutePath, caption, i + 1, total, len, onProgress, thumb)
             } finally {
+                thumb?.first?.delete()
                 temp?.delete()
                 temp?.parentFile?.delete()
             }
@@ -87,11 +92,12 @@ class Uploader @Inject constructor(
         total: Int,
         len: Long,
         onProgress: (TransferProgress) -> Unit,
+        thumb: Triple<java.io.File, Int, Int>? = null,
     ): UploadedPart {
         var attempt = 0
         while (true) {
             try {
-                return sendOnce(chatId, path, caption, partNo, total, len, onProgress)
+                return sendOnce(chatId, path, caption, partNo, total, len, onProgress, thumb)
             } catch (e: TdException) {
                 val wait = e.retryAfter
                 if (wait == null || attempt >= MAX_FLOOD_RETRIES) throw e
@@ -109,6 +115,7 @@ class Uploader @Inject constructor(
         total: Int,
         len: Long,
         onProgress: (TransferProgress) -> Unit,
+        thumb: Triple<java.io.File, Int, Int>? = null,
     ): UploadedPart = coroutineScope {
         val fileId = AtomicInteger(0)
         val watcher = launch {
@@ -120,7 +127,11 @@ class Uploader @Inject constructor(
         }
         try {
             val content = TdApi.InputMessageDocument(
-                TdApi.InputDocument(TdApi.InputFileLocal(path), null, true),
+                TdApi.InputDocument(
+                    TdApi.InputFileLocal(path),
+                    thumb?.let { TdApi.InputThumbnail(TdApi.InputFileLocal(it.first.absolutePath), it.second, it.third) },
+                    true,
+                ),
                 TdApi.FormattedText(caption, emptyArray()),
             )
             val options = TdApi.MessageSendOptions().apply {

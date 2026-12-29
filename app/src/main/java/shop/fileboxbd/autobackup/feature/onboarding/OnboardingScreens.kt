@@ -103,6 +103,7 @@ fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: Fo
             }
         }
         QuietButton("অন্য ফোল্ডার বাছুন") { LockState.expectReturn(); tree.launch(null) }
+        Muted("WhatsApp শুধু WhatsApp-এর নিজের ফোল্ডার থেকে নেওয়া হয়। Telegram-এর মেসেজ এমনিতেই Telegram-এ থাকে; Telegram দিয়ে নামানো ফাইলও রাখতে চাইলে \"Telegram-এর ফাইল\" টিক দিন।")
         FbCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Muted("মোট বাছাই", Modifier.weight(1f))

@@ -81,7 +81,7 @@ interface RemoteFileDao {
     suspend fun get(id: Long): RemoteFile?
 
     @Query(
-        "SELECT * FROM remote_file WHERE kind = 'file' AND (:q = '' OR path LIKE '%' || :q || '%') " +
+        "SELECT * FROM remote_file WHERE kind IN ('file', 'wa_media') AND (:q = '' OR path LIKE '%' || :q || '%') " +
             "ORDER BY mtime DESC LIMIT :limit",
     )
     fun search(q: String, limit: Int): Flow<List<RemoteFile>>

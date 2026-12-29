@@ -32,15 +32,7 @@ data class FolderSize(val files: Int, val bytes: Long)
 
 const val KEY_ONBOARDED = "onboarded"
 
-fun folderName(f: SourceFolder) = when (f.kind) {
-    "camera" -> "ক্যামেরা"
-    "wa_chat" -> "WhatsApp চ্যাট"
-    "wa_media" -> "WhatsApp মিডিয়া"
-    "screenshot" -> "স্ক্রিনশট (" + (File(f.path).parentFile?.name ?: "") + ")"
-    "document" -> "ডকুমেন্ট"
-    "download" -> "ডাউনলোড"
-    else -> File(f.path).name
-}
+fun folderName(f: SourceFolder) = shop.fileboxbd.autobackup.core.media.kindLabel(f.kind, f.path)
 
 /** Screen 08: which folders to keep. */
 @HiltViewModel

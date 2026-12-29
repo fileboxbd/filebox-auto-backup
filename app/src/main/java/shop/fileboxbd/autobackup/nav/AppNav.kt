@@ -62,7 +62,7 @@ fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
         bottomBar = {
             NavigationBar(containerColor = c.card) {
                 tabs.forEach { tab ->
-                    val selected = current == tab.route
+                    val selected = current?.substringBefore('?') == tab.route
                     NavigationBarItem(
                         selected = selected,
                         onClick = { nav.tab(tab.route) },
@@ -88,7 +88,7 @@ fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
                     onProof = { nav.navigate("proof") },
                     onFreeSpace = { nav.navigate("freespace") },
                     onTransfers = { nav.navigate("transfers") },
-                    onFiles = { nav.tab("files") },
+                    onFiles = { src -> if (src == null) nav.tab("files") else nav.navigate("files?src=$src") { launchSingleTop = true } },
                 )
             }
             composable("newphone") {
@@ -96,13 +96,19 @@ fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
             }
             composable("tgtest") { TgTestScreen() }
             composable("settings") {
-                SettingsScreen(onBack = { nav.popBackStack() }, onFolders = { nav.navigate("folders") }, onTelegramTest = { nav.navigate("tgtest") })
+                SettingsScreen(
+                    onBack = { nav.popBackStack() }, onFolders = { nav.navigate("folders") },
+                    onTelegramTest = { nav.navigate("tgtest") }, onFreeSpace = { nav.navigate("freespace") },
+                )
             }
             composable("folders") { FolderPickScreen(onNext = null, onBack = { nav.popBackStack() }) }
             composable("transfers") { TransfersScreen(onBack = { nav.popBackStack() }) }
             composable("proof") { ProofScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") }) }
             composable("freespace") { FreeSpaceScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") }) }
-            composable("files") { FilesScreen() }
+            composable(
+                "files?src={src}",
+                arguments = listOf(androidx.navigation.navArgument("src") { nullable = true; defaultValue = null }),
+            ) { e -> FilesScreen(startSource = e.arguments?.getString("src")) }
             composable("whatsapp") {
                 WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }, onPapers = { nav.tab("papers") })
             }

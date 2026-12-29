@@ -63,7 +63,7 @@ fun HomeScreen(
     onProof: () -> Unit = {},
     onFreeSpace: () -> Unit = {},
     onTransfers: () -> Unit = {},
-    onFiles: () -> Unit = {},
+    onFiles: (String?) -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val onSd by vm.onSd.collectAsState()
@@ -80,7 +80,7 @@ fun HomeScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     fun n(kind: String) = byKind.filter { it.kind == kind }.sumOf { it.count }.toLong()
-    val counts = listOf(n("camera"), vm.waSnapshots.toLong(), n("screenshot"), n("document"))
+    val counts = listOf(n("camera"), vm.waMedia.toLong(), n("screenshot"), n("document"))
     val (title, sub) = when {
         pending.files > 0 && safe.files > 0 -> "ব্যাকআপ চলছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি, ${BanglaFormat.size(pending.bytes)}"
         pending.files > 0 -> "শুরু হচ্ছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি"
@@ -104,19 +104,13 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopRow(onSettings)
-        Box(Modifier.clickable { if (pending.files > 0) onTransfers() else onFiles() }) { FolderStack(counts, title, sub, note) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            HalfCard(
-                if (vm.sdOn && onSd > 0) "দুই জায়গায় কপি" else "এক জায়গায় কপি আছে",
-                if (vm.sdOn && onSd > 0) "Telegram ও SD কার্ড" else "শুধু আপনার Telegram-এ",
-                "প্রমাণ দেখুন", Color(0xFF006A42), Modifier.weight(1f), onProof,
-            )
-            HalfCard(
-                if (vm.freeable > 0) "${BanglaFormat.size(vm.freeable)} খালি হবে" else "জায়গা খালি",
-                "কপি রাখা পুরোনো ফাইল",
-                "জায়গা খালি করুন", BrandRed, Modifier.weight(1f), onFreeSpace,
-            )
-        }
+        FolderTiles(counts) { onFiles(it) }
+        Box(Modifier.clickable { if (pending.files > 0) onTransfers() else onFiles(null) }) { StatusBox(title, sub, note) }
+        HalfCard(
+            if (vm.sdOn && onSd > 0) "দুই জায়গায় কপি" else "এক জায়গায় কপি আছে",
+            if (vm.sdOn && onSd > 0) "Telegram ও SD কার্ড" else "শুধু আপনার Telegram-এ",
+            "প্রমাণ দেখুন", Color(0xFF006A42), Modifier.fillMaxWidth(), onProof,
+        )
         val warn = when {
             !vm.access -> "ফোল্ডার পড়ার অনুমতি নেই, ব্যাকআপ থেমে আছে"
             vm.lastOutcome == "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"
@@ -200,97 +194,72 @@ private fun TopRow(onSettings: () -> Unit) {
     }
 }
 
-/**
- * The red file box with folders behind it. Geometry follows design/html/01-Main.html,
- * scaled to the screen width. Folder tabs keep a fixed text size so they never overlap;
- * the box itself grows with large system fonts.
- */
+/** Four folders like an app's own folders: tap one to see its files (owner's request, 29 Dec). */
 @Composable
-private fun FolderStack(counts: List<Long>, title: String, sub: String, note: String) {
+private fun FolderTiles(counts: List<Long>, onOpen: (String) -> Unit) {
     val c = LocalFileBoxColors.current
-    val labels = listOf("ক্যামেরা", "WhatsApp", "স্ক্রিনশট", "ডকুমেন্ট")
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val k = maxWidth / 358f
-        val bodyInset = listOf(18f, 13f, 8f, 4f)
-        val bodyTop = listOf(30f, 74f, 118f, 162f)
-        val bodyHeight = listOf(150f, 150f, 150f, 90f)
-        val tabX = listOf(18f, 96f, 182f, 226f)
-        val tabW = listOf(130f, 146f, 144f, 128f)
-        val tabTop = listOf(0f, 44f, 88f, 132f)
-        val tabFont = with(LocalDensity.current) { 14.dp.toSp() }
-        for (i in 0..3) {
-            Box(
-                Modifier
-                    .offset(x = k * bodyInset[i], y = k * bodyTop[i])
-                    .width(maxWidth - k * bodyInset[i] * 2)
-                    .height(k * bodyHeight[i])
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.folders[i]),
-            )
-            Box(
-                Modifier
-                    .offset(x = k * tabX[i], y = k * tabTop[i])
-                    .width(k * tabW[i])
-                    .height(k * 44f)
-                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .background(c.folders[i])
-                    .padding(start = 12.dp, top = 6.dp),
+    val tiles = listOf(
+        Triple("ক্যামেরা", FbIcons.Camera, "CAMERA"),
+        Triple("WhatsApp", FbIcons.Chat, "WHATSAPP"),
+        Triple("স্ক্রিনশট", FbIcons.Screenshot, "SCREENSHOT"),
+        Triple("ডকুমেন্ট", FbIcons.Doc, "DOCUMENT"),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.forEachIndexed { i, (label, icon, key) ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.card).clickable { onOpen(key) }
+                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    if (counts[i] > 0) labels[i] + " " + BanglaFormat.number(counts[i]) else labels[i],
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = tabFont),
-                    color = c.folderText,
-                    maxLines = 1,
-                )
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(c.folders[minOf(i + 1, 3)]),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(icon, contentDescription = null, tint = if (c.dark) Color.White else BrandRedDark, modifier = Modifier.size(26.dp)) }
+                Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1)
+                Text(BanglaFormat.number(counts[i]), style = MaterialTheme.typography.titleSmall, color = c.textMuted)
             }
         }
-        Column(
+    }
+}
+
+/** The red box: is everything safe. */
+@Composable
+private fun StatusBox(title: String, sub: String, note: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(BrandRed)
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
             Modifier
-                .padding(top = k * 178f)
+                .size(width = 96.dp, height = 20.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(BrandRedDark),
+        )
+        Text(
+            title,
+            style = MaterialTheme.typography.displaySmall,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+        Text(sub, style = MaterialTheme.typography.bodyLarge, color = Color.White, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .heightIn(min = k * 250f)
-                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 24.dp))
-                .background(BrandRed)
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                Modifier
-                    .size(width = 96.dp, height = 20.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BrandRedDark),
-            )
-            Text(
-                title,
-                style = MaterialTheme.typography.displayMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 14.dp),
-            )
-            Text(
-                sub,
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(FbIcons.CheckCircle, contentDescription = null, tint = Color(0xFF006A42), modifier = Modifier.size(24.dp))
-                Text(
-                    note,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color(0xFF1A1A1A),
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Icon(FbIcons.CheckCircle, contentDescription = null, tint = Color(0xFF006A42), modifier = Modifier.size(24.dp))
+            Text(note, style = MaterialTheme.typography.titleSmall, color = Color(0xFF1A1A1A), modifier = Modifier.weight(1f))
         }
     }
 }

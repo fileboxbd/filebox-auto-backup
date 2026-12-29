@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What is going up right now, for the transfers screen (10). Lives only in memory. */
-data class LiveTransfer(val name: String, val size: Long, val fraction: Float)
+data class LiveTransfer(val name: String, val size: Long, val fraction: Float, val path: String = "", val kind: String = "")
 
 object Progress {
     private val _current = MutableStateFlow<LiveTransfer?>(null)

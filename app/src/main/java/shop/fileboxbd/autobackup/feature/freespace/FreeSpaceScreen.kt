@@ -201,9 +201,9 @@ class FreeSpaceViewModel @Inject constructor(
         if (out.exists()) return
         out.parentFile?.mkdirs()
         val bmp: Bitmap? = runCatching {
-            when (shop.fileboxbd.autobackup.feature.files.typeOf(x.file.name)) {
-                shop.fileboxbd.autobackup.feature.files.FileType.PHOTO -> ThumbnailUtils.createImageThumbnail(x.file, Size(256, 256), null)
-                shop.fileboxbd.autobackup.feature.files.FileType.VIDEO -> ThumbnailUtils.createVideoThumbnail(x.file, Size(256, 256), null)
+            when (shop.fileboxbd.autobackup.core.media.mediaTypeOf(x.file.name)) {
+                shop.fileboxbd.autobackup.core.media.MediaType.PHOTO -> ThumbnailUtils.createImageThumbnail(x.file, Size(256, 256), null)
+                shop.fileboxbd.autobackup.core.media.MediaType.VIDEO -> ThumbnailUtils.createVideoThumbnail(x.file, Size(256, 256), null)
                 else -> null
             }
         }.getOrNull()

@@ -76,6 +76,7 @@ class WaRepo @Inject constructor(
     private val downloader: Downloader,
     private val index: RemoteIndex,
     private val kv: KeyValueStore,
+    private val list: shop.fileboxbd.autobackup.telegram.IndexSync,
 ) {
     private val base = File(ctx.filesDir, "wa")
     private val manifests = File(base, "snapshots")
@@ -177,6 +178,9 @@ class WaRepo @Inject constructor(
 
     // ---- media ----
 
+    /** How many WhatsApp photos, videos and voice notes are already up. */
+    fun mediaCount(): Int = readMap("media.json").length()
+
     fun pendingMedia(app: WaApp, root: File): List<WaFile> {
         val reg = readMap("media.json")
         return WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
@@ -193,8 +197,21 @@ class WaRepo @Inject constructor(
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue
-                val r = uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId)
+                val r = uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId) { p ->
+                    if (p is shop.fileboxbd.autobackup.telegram.TransferProgress.Sending && p.total > 0) {
+                        shop.fileboxbd.autobackup.engine.Progress.show(
+                            shop.fileboxbd.autobackup.engine.LiveTransfer(file.name, file.length(), p.done.toFloat() / p.total, file.path, "wa_media"),
+                        )
+                    }
+                }
+                shop.fileboxbd.autobackup.engine.Progress.show(null)
                 if (!r.verified) continue
+                runCatching {
+                    list.record(
+                        shop.fileboxbd.autobackup.core.caption.Caption("wa_media", dev, "${app.pkg}/${f.rel}", r.size, file.lastModified() / 1000, r.sha256, 1, r.parts.size),
+                        chatId, r.parts.sortedBy { it.partNo }.map { it.messageId },
+                    )
+                }
                 reg.put(mediaKey(app, f), JSONObject().put("h", r.sha256).put("m", JSONArray(r.parts.map { it.messageId })))
                 writeMap("media.json", reg)
             }

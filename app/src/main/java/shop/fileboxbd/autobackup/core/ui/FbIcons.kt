@@ -45,5 +45,11 @@ object FbIcons {
     val Plus = line("plus", 2.2f, "M12 5v14M5 12h14")
     val Folder = line("folder", 2f, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
     val Phone = line("phone", 2f, "M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2")
+    val Camera = line("camera", 2f, "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z", circle(12f, 13f, 3.6f))
+    val Screenshot = line("screenshot", 2f, "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM9 8V6.5h2M15 6.5h0M13 6.5h2V8M9 15v1.5h2M15 15v1.5h-2")
+    val Doc = line("doc", 2f, "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6")
+    val Play = line("play", 2f, "M9 7l8 5-8 5z")
+    val Music = line("music", 2f, "M9 18V6l10-2v12", circle(6.5f, 18f, 2.5f), circle(16.5f, 16f, 2.5f))
+    val Image = line("image", 2f, "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5", circle(15.5f, 9f, 1.5f))
     val Info = line("info", 2.1f, circle(12f, 12f, 9.5f), "M12 11v5.5M12 7.6v.1")
 }

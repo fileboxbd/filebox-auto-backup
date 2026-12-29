@@ -81,7 +81,7 @@ class BackupRunner @Inject constructor(
                 continue
             }
             try {
-                backupOne(f, file, storage, chatId, dev, metered)
+                backupOne(f, file, storage, chatId, dev, metered, folder.kind)
             } catch (e: CancellationException) {
                 files.get(f.id)?.let { files.update(it.copy(state = FileState.QUEUED)) }
                 throw e
@@ -106,7 +106,7 @@ class BackupRunner @Inject constructor(
         if (skippedForWifi) RunOutcome.WAIT_WIFI else RunOutcome.DONE
     }
 
-    private suspend fun backupOne(f: LocalFile, file: File, storage: File, chatId: Long, dev: String, metered: Boolean) {
+    private suspend fun backupOne(f: LocalFile, file: File, storage: File, chatId: Long, dev: String, metered: Boolean, kind: String = "") {
         val size = file.length()
         val mtime = file.lastModified()
         val sha = Hasher.sha256(file)
@@ -126,7 +126,7 @@ class BackupRunner @Inject constructor(
                         is TransferProgress.Sending -> if (p.total > 0) ((p.part - 1).toFloat() + p.done.toFloat() / p.total) / p.parts else 0f
                         else -> 0f
                     }
-                    Progress.show(LiveTransfer(file.name, size, frac.coerceIn(0f, 1f)))
+                    Progress.show(LiveTransfer(file.name, size, frac.coerceIn(0f, 1f), file.path, kind))
                 }
             } finally {
                 Progress.show(null)

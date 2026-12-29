@@ -13,7 +13,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Kinds the scanner walks itself. WhatsApp chat and media have their own path (section 8). */
-val SCANNED_KINDS = setOf("camera", "screenshot", "document", "download", "custom")
+val SCANNED_KINDS = setOf("camera", "screenshot", "document", "download", "custom", "pictures", "video", "audio", "telegram")
 
 @Singleton
 class FolderScanner @Inject constructor(
@@ -21,8 +21,12 @@ class FolderScanner @Inject constructor(
     private val files: FileDao,
 ) {
     /** The defaults of screen 08: camera, WhatsApp chat, WhatsApp media, screenshots and documents ticked. */
+    /**
+     * The phone's own folders, like its storage settings show them. New ones are added for
+     * older installs too; a folder the person already turned off stays off.
+     */
     suspend fun ensureDefaults(storage: File = Environment.getExternalStorageDirectory()) {
-        if (folders.all().isNotEmpty()) return
+        val tgNew = File(storage, "Android/media/org.telegram.messenger/Telegram")
         val defaults = listOf(
             SourceFolder(kind = "camera", path = File(storage, "DCIM/Camera").path, enabled = true, rule = "any"),
             SourceFolder(kind = "wa_chat", path = "whatsapp:chat", enabled = true, rule = "any"),
@@ -30,21 +34,29 @@ class FolderScanner @Inject constructor(
             SourceFolder(kind = "screenshot", path = File(storage, "Pictures/Screenshots").path, enabled = true, rule = "any"),
             SourceFolder(kind = "screenshot", path = File(storage, "DCIM/Screenshots").path, enabled = true, rule = "any"),
             SourceFolder(kind = "document", path = File(storage, "Documents").path, enabled = true, rule = "any"),
+            SourceFolder(kind = "pictures", path = File(storage, "Pictures").path, enabled = true, rule = "any"),
+            SourceFolder(kind = "video", path = File(storage, "Movies").path, enabled = true, rule = "wifi"),
+            SourceFolder(kind = "audio", path = File(storage, "Music").path, enabled = true, rule = "wifi"),
+            SourceFolder(kind = "audio", path = File(storage, "Recordings").path, enabled = true, rule = "any"),
             SourceFolder(kind = "download", path = File(storage, "Download").path, enabled = false, rule = "wifi"),
+            SourceFolder(kind = "telegram", path = (if (tgNew.isDirectory) tgNew else File(storage, "Telegram")).path, enabled = false, rule = "wifi"),
         )
-        defaults.forEach { folders.insert(it) }
+        defaults.forEach { folders.insert(it) } // unique path: existing rows are kept as they are
     }
 
     /** Walks every enabled folder; new files become FOUND, changed ones CHANGED, gone ones are marked. */
     suspend fun scan(now: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         var found = 0
-        for (folder in folders.all().filter { it.enabled && it.kind in SCANNED_KINDS }) {
+        val all = folders.all()
+        // Pictures holds Screenshots, which is its own folder: walk each file only once.
+        val ownPaths = all.map { File(it.path).absolutePath }.toSet()
+        for (folder in all.filter { it.enabled && it.kind in SCANNED_KINDS }) {
             val dir = File(folder.path)
             val known = files.inFolder(folder.id).associateBy { it.relPath }
             val seen = HashSet<String>()
             if (dir.isDirectory) {
                 dir.walkTopDown()
-                    .onEnter { it == dir || !it.name.startsWith(".") }
+                    .onEnter { it == dir || (!it.name.startsWith(".") && it.absolutePath !in ownPaths) }
                     .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".tmp") && it.length() > 0 }
                     .forEach { f ->
                         val rel = f.relativeTo(dir).invariantSeparatorsPath

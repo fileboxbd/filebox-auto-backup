@@ -38,6 +38,7 @@ class HomeViewModel @Inject constructor(
     var sdOn by mutableStateOf(false); private set
     var lowSpace by mutableStateOf(false); private set
     var access by mutableStateOf(true); private set
+    var waMedia by mutableStateOf(0); private set
     val safe = files.watchSafe().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
     val pending = files.watchPending().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
     val byKind = files.watchByKind().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<KindCount>())
@@ -58,6 +59,7 @@ class HomeViewModel @Inject constructor(
             lastOutcome = kv.getString(BackupWorker.KEY_LAST_OUTCOME)
             lastRun = runner.lastRun()
             sdOn = second.tree() != null
+            waMedia = wa.mediaCount()
             access = device.hasFolderAccess()
             lowSpace = runCatching { device.freeBytes() < 500L * 1024 * 1024 }.getOrDefault(false)
             freeable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

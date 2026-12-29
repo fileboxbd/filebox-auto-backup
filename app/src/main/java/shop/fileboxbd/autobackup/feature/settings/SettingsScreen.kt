@@ -57,6 +57,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onFolders: () -> Unit,
     onTelegramTest: () -> Unit,
+    onFreeSpace: () -> Unit = {},
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val c = LocalFileBoxColors.current
@@ -150,6 +151,12 @@ fun SettingsScreen(
                 Muted("SD কার্ডে একটা ফোল্ডার বাছলে প্রতিটি ফাইলের আরেকটা কপি সেখানে থাকবে। তখন পুরোনো ফাইল মুছে জায়গা খালি করা নিরাপদ।")
                 PrimaryButton("SD কার্ডের ফোল্ডার বাছুন") { LockState.expectReturn(); sdPicker.launch(null) }
             }
+        }
+
+        FbCard {
+            Title("ফোনের জায়গা খালি করা")
+            Muted("৩০ দিনের পুরোনো যেসব ছবি-ভিডিওর কপি Telegram-এ নিশ্চিতভাবে আছে, চাইলে সেগুলো ফোন থেকে মুছে জায়গা খালি করতে পারেন। আপনি না চাইলে কিছুই মোছা হয় না।")
+            QuietButton("কতটা খালি করা যায় দেখুন") { onFreeSpace() }
         }
 
         FbCard {
