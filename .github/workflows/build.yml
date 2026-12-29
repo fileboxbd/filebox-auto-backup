@@ -74,7 +74,8 @@ jobs:
           FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD }}
         run: |
           if [ -z "$TG_API_ID" ]; then echo "::warning::TG_API_ID secret is missing, login will not work in this APK"; fi
-          ./gradlew --no-daemon assembleRelease bundleRelease
+          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon bundleRelease -PnoSplits
 
       - name: Check 16 KB alignment
         run: |

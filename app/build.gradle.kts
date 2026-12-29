@@ -56,7 +56,8 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            // An AAB does its own split per phone, so the bundle build turns this off (-PnoSplits).
+            isEnable = !project.hasProperty("noSplits")
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
