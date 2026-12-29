@@ -126,7 +126,10 @@ class FilesViewModel @Inject constructor(
     }
 
     /** The copy still on this phone, if it is there and unchanged. */
-    fun localOf(r: RemoteFile): File? {
+    fun localOf(r: RemoteFile): File? = anyLocal(r)?.takeIf { it.length() == r.size }
+
+    /** For the picture only, a file at the same place is good enough even if it changed a little. */
+    private fun anyLocal(r: RemoteFile): File? {
         val f = if (r.kind == "wa_media") {
             val app = WaApp.of(r.path.substringBefore('/')) ?: return null
             val root = WaLayout.findRoot(app, device.storage) ?: return null
@@ -134,11 +137,13 @@ class FilesViewModel @Inject constructor(
         } else {
             File(device.storage, r.path)
         }
-        return f.takeIf { it.isFile && it.length() == r.size }
+        return f.takeIf { it.isFile }
     }
 
-    suspend fun thumb(r: RemoteFile): Bitmap? =
-        localOf(r)?.let { Thumbs.local(it) } ?: r.ids().firstOrNull()?.let { thumbs.get(r.chatId, it) }
+    /** On the grid the photo itself is fetched only on Wi-Fi; in the preview always. */
+    suspend fun thumb(r: RemoteFile, big: Boolean = false): Bitmap? =
+        anyLocal(r)?.let { Thumbs.local(it) }
+            ?: r.ids().firstOrNull()?.let { thumbs.get(r.chatId, it, r.path, allowFull = big || !device.onMeteredNetwork()) }
 
     fun refreshIndex() {
         if (syncing) return
@@ -256,7 +261,7 @@ private fun Preview(vm: FilesViewModel, r: RemoteFile, onOpen: (File) -> Unit, o
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isPicture(r)) {
-                    ThumbBox("f:${r.id}", r.path, Modifier.fillMaxWidth().aspectRatio(1f)) { vm.thumb(r) }
+                    ThumbBox("p:${r.id}", r.path, Modifier.fillMaxWidth().aspectRatio(1f)) { vm.thumb(r, big = true) }
                 }
                 Text(r.name, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
                 Text(

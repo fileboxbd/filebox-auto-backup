@@ -26,23 +26,34 @@ object Thumbs {
 
     /** A picture at most [max] pixels wide, or null when the file is not a photo or video. */
     @Suppress("DEPRECATION")
-    fun make(file: File, max: Int = 320): Bitmap? = runCatching {
-        when (mediaTypeOf(file.name)) {
-            MediaType.PHOTO -> if (Build.VERSION.SDK_INT >= 29) {
-                ThumbnailUtils.createImageThumbnail(file, Size(max, max), null)
-            } else {
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, o)
-                var s = 1
-                while (o.outWidth / (s * 2) >= max && o.outHeight / (s * 2) >= max) s *= 2
-                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = s })
-            }
-            MediaType.VIDEO -> if (Build.VERSION.SDK_INT >= 29) {
-                ThumbnailUtils.createVideoThumbnail(file, Size(max, max), null)
-            } else {
-                ThumbnailUtils.createVideoThumbnail(file.path, MediaStore.Images.Thumbnails.MINI_KIND)
-            }
-            else -> null
+    fun make(file: File, max: Int = 320): Bitmap? = when (mediaTypeOf(file.name)) {
+        MediaType.PHOTO -> (if (Build.VERSION.SDK_INT >= 29) runCatching { ThumbnailUtils.createImageThumbnail(file, Size(max, max), null) }.getOrNull() else null)
+            ?: decodeSampled(file.path, max)
+        MediaType.VIDEO -> (if (Build.VERSION.SDK_INT >= 29) runCatching { ThumbnailUtils.createVideoThumbnail(file, Size(max, max), null) }.getOrNull() else null)
+            ?: runCatching { ThumbnailUtils.createVideoThumbnail(file.path, MediaStore.Images.Thumbnails.MINI_KIND) }.getOrNull()
+            ?: frame(file.path, max)
+        else -> null
+    }
+
+    /** Plain decode at a smaller size; works for JPEG, PNG, WebP and GIF. */
+    fun decodeSampled(path: String, max: Int): Bitmap? = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return@runCatching null
+        var s = 1
+        while (o.outWidth / (s * 2) >= max && o.outHeight / (s * 2) >= max) s *= 2
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
+    }.getOrNull()
+
+    private fun frame(path: String, max: Int): Bitmap? = runCatching {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(path)
+            val b = r.getFrameAtTime(1_000_000) ?: return@runCatching null
+            val scale = minOf(1f, max.toFloat() / maxOf(b.width, b.height))
+            if (scale < 1f) Bitmap.createScaledBitmap(b, (b.width * scale).toInt().coerceAtLeast(1), (b.height * scale).toInt().coerceAtLeast(1), true) else b
+        } finally {
+            r.release()
         }
     }.getOrNull()
 
