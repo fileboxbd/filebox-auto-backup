@@ -192,6 +192,7 @@ class WaRepo @Inject constructor(
         root: File,
         allow: suspend (Long) -> Boolean = { true },
         used: suspend (Long) -> Unit = {},
+        deadline: Long = Long.MAX_VALUE,
         onStatus: (String, Float?) -> Unit,
     ): Int = lock.withLock {
         withContext(Dispatchers.IO) {
@@ -200,6 +201,7 @@ class WaRepo @Inject constructor(
             val reg = readMap("media.json")
             val todo = WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
             for ((i, f) in todo.withIndex()) {
+                if (System.currentTimeMillis() > deadline) break
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue

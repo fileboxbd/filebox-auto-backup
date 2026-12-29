@@ -37,6 +37,7 @@ fun folderName(f: SourceFolder) = shop.fileboxbd.autobackup.core.media.kindLabel
 /** Screen 08: which folders to keep. */
 @HiltViewModel
 class FoldersViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val ctx: android.content.Context,
     private val folders: FolderDao,
     private val scanner: FolderScanner,
     private val device: WaDevice,
@@ -65,6 +66,7 @@ class FoldersViewModel @Inject constructor(
     }
 
     private fun size(f: SourceFolder): FolderSize {
+        if (f.kind == "gallery") return gallerySize()
         val dir = when (f.kind) {
             "wa_chat" -> WaApp.entries.firstNotNullOfOrNull { WaLayout.findRoot(it, device.storage) }?.let { File(it, WaLayout.DATABASES) }
             "wa_media" -> WaApp.entries.firstNotNullOfOrNull { WaLayout.findRoot(it, device.storage) }?.let { File(it, WaLayout.MEDIA) }
@@ -83,6 +85,18 @@ class FoldersViewModel @Inject constructor(
         }
         return FolderSize(n, b)
     }
+
+    /** Everything the gallery lists (other folders above take their own share first). */
+    private fun gallerySize(): FolderSize = runCatching {
+        var n = 0
+        var b = 0L
+        val sel = "${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1, 3)"
+        ctx.contentResolver.query(
+            android.provider.MediaStore.Files.getContentUri("external"),
+            arrayOf(android.provider.MediaStore.MediaColumns.SIZE), sel, null, null,
+        )?.use { c -> while (c.moveToNext()) { n++; b += c.getLong(0) } }
+        FolderSize(n, b)
+    }.getOrDefault(FolderSize(0, 0))
 
     fun toggle(f: SourceFolder, on: Boolean) {
         viewModelScope.launch {
@@ -158,6 +172,7 @@ class WaSetupViewModel @Inject constructor(
             repo.savePhone(chosen, "+880" + phone.filter { it.isDigit() })
             scheduler.setWhatsApp(chat = true, media = true)
             scheduler.enableAll()
+            scheduler.whatsAppNow() // first chat copy and media start now, not only at night
             kv.putLong(KEY_ONBOARDED, 1)
             saved = true
             onDone()

@@ -64,7 +64,7 @@ class BackupRunner @Inject constructor(
         val dev = kv.getString("device_id") ?: java.util.UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
         val byId = folders.all().associateBy { it.id }
         val storage = Environment.getExternalStorageDirectory()
-        val queue = files.pending(System.currentTimeMillis(), 500)
+        val queue = files.pending(System.currentTimeMillis(), QUEUE)
             .mapNotNull { f -> byId[f.folderId]?.let { f to it } }
             .sortedBy { (f, folder) -> Priority.rank(folder.kind, f.relPath) }
 
@@ -112,6 +112,8 @@ class BackupRunner @Inject constructor(
         when {
             skippedForBudget -> RunOutcome.BUDGET_USED
             skippedForWifi -> RunOutcome.WAIT_WIFI
+            // The queue is read 500 at a time: if more wait, the next slice goes on at once.
+            queue.size >= QUEUE && files.pending(System.currentTimeMillis(), 1).isNotEmpty() -> RunOutcome.MORE
             else -> RunOutcome.DONE
         }
     }
@@ -172,5 +174,6 @@ class BackupRunner @Inject constructor(
         const val KEY_FIRST_DONE = "first_full_backup_done"
         const val KEY_LAST_RUN = "last_backup_run"
         private const val MAX_ATTEMPTS = 5
+        private const val QUEUE = 500
     }
 }

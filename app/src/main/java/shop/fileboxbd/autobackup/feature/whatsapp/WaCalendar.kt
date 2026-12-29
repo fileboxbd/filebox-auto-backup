@@ -51,6 +51,21 @@ fun WaTop(snapshots: List<Manifest>, autoOn: Boolean, busy: Boolean, onRestore: 
     val start = today.minusDays(29)
     val byDay = snapshots.groupBy { dayOf(it.takenAt) }.mapValues { (_, v) -> v.maxBy { it.takenAt } }
     var picked by remember(snapshots) { mutableStateOf(byDay.keys.maxOrNull()) }
+    var showHow by remember { mutableStateOf(snapshots.isEmpty()) }
+    FbCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Title("WhatsApp ব্যাকআপ কীভাবে চলে", )
+            Box(Modifier.weight(1f))
+            QuietButton(if (showHow) "লুকান" else "দেখুন", modifier = Modifier) { showHow = !showHow }
+        }
+        if (showHow) {
+            Body("১. WhatsApp নিজে প্রতি রাতে ২টার দিকে ফোনে চ্যাটের একটা কপি বানায়। এখনই বানাতে: WhatsApp > Settings > Chats > Chat backup > Back up।")
+            Body("২. এই অ্যাপ সেই কপিটা আপনার Telegram-এ তুলে রাখে, প্রতি রাতে নিজে নিজে। নিচের \"এখনই চ্যাটের কপি নিন\" চাপলে এখনই ওঠে।")
+            Body("৩. WhatsApp-এর ছবি, ভিডিও আর ভয়েস ফোনের অন্য ফাইলের সঙ্গেই নিজে নিজে ওঠে।")
+            Body("৪. ফেরত আনতে: ক্যালেন্ডারে দিন বেছে \"এই দিনের চ্যাট ফেরত আনুন\" চাপুন, তারপর অ্যাপের ধাপগুলো মানুন। একই নম্বর লাগবে।")
+            Muted("আপনার WhatsApp-এ লগইন করা হয় না, মেসেজও পড়া হয় না। শুধু WhatsApp-এর নিজের ব্যাকআপ ফাইলের কপি রাখা হয়।")
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("চ্যাটের ৩০ দিনের কপি", style = MaterialTheme.typography.titleLarge, color = c.text, modifier = Modifier.weight(1f))
         Pill(if (autoOn) "অটো চালু" else "অটো বন্ধ", if (autoOn) Tone.SAFE else Tone.NEUTRAL)

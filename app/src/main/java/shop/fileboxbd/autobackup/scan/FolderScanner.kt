@@ -17,6 +17,7 @@ val SCANNED_KINDS = setOf("camera", "screenshot", "document", "download", "custo
 
 @Singleton
 class FolderScanner @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val ctx: android.content.Context,
     private val folders: FolderDao,
     private val files: FileDao,
     private val kv: shop.fileboxbd.autobackup.core.kv.KeyValueStore,
@@ -30,6 +31,8 @@ class FolderScanner @Inject constructor(
         val tgNew = File(storage, "Android/media/org.telegram.messenger/Telegram")
         val defaults = listOf(
             SourceFolder(kind = "camera", path = File(storage, "DCIM/Camera").path, enabled = true, rule = "any"),
+            // Every photo and video the gallery shows, wherever it sits (owner, 29 Dec: 800 in the gallery, 400 up).
+            SourceFolder(kind = "gallery", path = GALLERY, enabled = true, rule = "any"),
             SourceFolder(kind = "wa_chat", path = "whatsapp:chat", enabled = true, rule = "any"),
             SourceFolder(kind = "wa_media", path = "whatsapp:media", enabled = true, rule = "any"),
             SourceFolder(kind = "screenshot", path = File(storage, "Pictures/Screenshots").path, enabled = true, rule = "any"),
@@ -57,6 +60,7 @@ class FolderScanner @Inject constructor(
         val all = folders.all()
         // Pictures holds Screenshots, which is its own folder: walk each file only once.
         val ownPaths = all.map { File(it.path).absolutePath }.toSet()
+        all.firstOrNull { it.kind == "gallery" && it.enabled }?.let { found += scanGallery(it, all, now) }
         for (folder in all.filter { it.enabled && it.kind in SCANNED_KINDS }) {
             val dir = File(folder.path)
             val known = files.inFolder(folder.id).associateBy { it.relPath }
@@ -90,7 +94,53 @@ class FolderScanner @Inject constructor(
         found
     }
 
+    /**
+     * Photos and videos from the phone's media list that no other folder covers. WhatsApp's own
+     * media goes through WhatsApp backup, and files this app brought back are left out.
+     */
+    private suspend fun scanGallery(folder: SourceFolder, all: List<SourceFolder>, now: Long): Int {
+        val covered = all.filter { it.enabled && it.kind in SCANNED_KINDS }.map { File(it.path).absolutePath + "/" }
+        val skip = listOf("/Android/media/com.whatsapp", "/Android/data/", "/WhatsApp/", "/WhatsApp Business/", "/Download/FileBox Restore/")
+        val known = files.inFolder(folder.id).associateBy { it.relPath }
+        val seen = HashSet<String>()
+        var found = 0
+        val uri = android.provider.MediaStore.Files.getContentUri("external")
+        val cols = arrayOf(android.provider.MediaStore.MediaColumns.DATA)
+        val sel = "${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE} IN (" +
+            "${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
+        val paths = ArrayList<String>()
+        runCatching {
+            ctx.contentResolver.query(uri, cols, sel, null, null)?.use { c -> while (c.moveToNext()) c.getString(0)?.let { paths += it } }
+        }
+        for (p in paths) {
+            if (covered.any { p.startsWith(it) } || skip.any { p.contains(it) }) continue
+            if (p.split('/').any { it.startsWith(".") }) continue
+            val f = File(p)
+            if (!f.isFile || f.length() <= 0) continue
+            val rel = p.removePrefix("/")
+            seen += rel
+            val old = known[rel]
+            when {
+                old == null -> {
+                    files.insert(LocalFile(folderId = folder.id, relPath = rel, size = f.length(), mtime = f.lastModified(), sha256 = null, state = FileState.FOUND, lastSeen = now))
+                    found++
+                }
+                old.size != f.length() || old.mtime != f.lastModified() -> {
+                    files.update(old.copy(size = f.length(), mtime = f.lastModified(), sha256 = null, state = FileState.CHANGED, lastSeen = now, deletedLocally = false, attempts = 0))
+                    found++
+                }
+                old.deletedLocally -> files.update(old.copy(deletedLocally = false, lastSeen = now))
+            }
+        }
+        if (paths.isNotEmpty()) {
+            known.values.filter { it.relPath !in seen && !it.deletedLocally }.forEach { files.update(it.copy(deletedLocally = true)) }
+        }
+        return found
+    }
+
     private companion object {
         const val KEY_MOBILE_MIGRATION = "folders_mobile_v1"
+        /** Root, so that a gallery file's path works for both phone memory and SD card. */
+        const val GALLERY = "/"
     }
 }

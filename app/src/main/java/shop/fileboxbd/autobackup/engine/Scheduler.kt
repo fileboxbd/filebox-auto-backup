@@ -71,6 +71,17 @@ class Scheduler @Inject constructor(
         scheduleWhatsAppNight(ExistingPeriodicWorkPolicy.KEEP)
     }
 
+    /** WhatsApp's chat copy and media right away (after setup, or "এখনই করুন"). */
+    fun whatsAppNow() {
+        wm.enqueueUniqueWork(
+            "wa-now", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<WhatsAppNightWorker>()
+                .setConstraints(online)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build(),
+        )
+    }
+
     fun secondCopyNow() {
         wm.enqueueUniqueWork(
             "second-copy-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
@@ -137,6 +148,7 @@ class Scheduler @Inject constructor(
 
     /** "এখনই করুন": starts at once while the app is open, as a foreground job. */
     fun runNow() {
+        whatsAppNow()
         wm.enqueueUniqueWork(
             "now", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<BackupWorker>()

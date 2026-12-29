@@ -35,6 +35,8 @@ class BackupWorker @AssistedInject constructor(
     private val notifier: Notifier,
     private val kv: KeyValueStore,
     private val device: WaDevice,
+    private val wa: WaRepo,
+    private val budget: DataBudget,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ফাইল Telegram-এ উঠছে")
 
@@ -47,10 +49,26 @@ class BackupWorker @AssistedInject constructor(
         }
         if (long) runCatching { setForeground(getForegroundInfo()) }
         val slice = if (long) 50L * 60 * 1000 else 8L * 60 * 1000
-        val outcome = runner.run(System.currentTimeMillis() + slice)
+        val end = System.currentTimeMillis() + slice
+        val outcome = runner.run(end)
         kv.putString(KEY_LAST_OUTCOME, outcome.name)
+        // WhatsApp's photos, videos and voice go up with the phone's own files, not only at night.
+        var waLeft = false
+        if (outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
+            val metered = device.onMeteredNetwork()
+            if (!metered || budget.mobileOn()) {
+                for (app in WaApp.entries) {
+                    if (wa.phone(app).isNullOrBlank()) continue
+                    val root = WaLayout.findRoot(app, device.storage) ?: continue
+                    runCatching {
+                        wa.uploadMedia(app, root, allow = { if (metered) budget.allows(it) else true }, used = { budget.record(it, metered) }, deadline = end) { _, _ -> }
+                    }
+                    if (System.currentTimeMillis() > end && wa.pendingMedia(app, root).isNotEmpty()) waLeft = true
+                }
+            }
+        }
         if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia() // trigger must be set again after each run
-        if (outcome == RunOutcome.MORE) scheduler.continueSoon(long)
+        if (outcome == RunOutcome.MORE || waLeft) scheduler.continueSoon(long)
         return Result.success()
     }
 

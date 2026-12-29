@@ -50,7 +50,7 @@ fun sourceOfKind(kind: String): Source = when (kind) {
     "wa_chat", "wa_media" -> Source.WHATSAPP
     "screenshot" -> Source.SCREENSHOT
     "document" -> Source.DOCUMENT
-    "pictures" -> Source.PICTURES
+    "pictures", "gallery" -> Source.PICTURES
     "video" -> Source.VIDEO
     "audio" -> Source.AUDIO
     "download" -> Source.DOWNLOAD
@@ -64,5 +64,6 @@ fun kindLabel(kind: String, path: String): String = when (kind) {
     "screenshot" -> "স্ক্রিনশট (" + (File(path).parentFile?.name ?: "") + ")"
     "audio" -> "অডিও (" + File(path).name + ")"
     "custom" -> File(path).name
+    "gallery" -> "গ্যালারির বাকি ছবি ও ভিডিও"
     else -> sourceOfKind(kind).label
 }
