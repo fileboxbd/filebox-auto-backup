@@ -1,0 +1,102 @@
+package shop.fileboxbd.autobackup.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM source_folder ORDER BY id")
+    suspend fun all(): List<SourceFolder>
+
+    @Query("SELECT * FROM source_folder ORDER BY id")
+    fun watch(): Flow<List<SourceFolder>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(f: SourceFolder): Long
+
+    @Update
+    suspend fun update(f: SourceFolder)
+}
+
+data class KindCount(val kind: String, val count: Int)
+
+data class Totals(val files: Int, val bytes: Long)
+
+@Dao
+interface FileDao {
+    @Query("SELECT * FROM local_file WHERE folder_id = :folderId")
+    suspend fun inFolder(folderId: Long): List<LocalFile>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(f: LocalFile): Long
+
+    @Update
+    suspend fun update(f: LocalFile)
+
+    @Query("SELECT * FROM local_file WHERE id = :id")
+    suspend fun get(id: Long): LocalFile?
+
+    /** Files waiting to go up, oldest first. Retry waits are skipped until their time. */
+    @Query(
+        "SELECT local_file.* FROM local_file JOIN source_folder ON source_folder.id = local_file.folder_id " +
+            "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0 AND " +
+            "(local_file.state IN ('FOUND','HASHED','QUEUED','UPLOADING','CHANGED') OR " +
+            "(local_file.state = 'RETRY_WAIT' AND local_file.next_try_at <= :now)) " +
+            "ORDER BY local_file.mtime DESC LIMIT :limit",
+    )
+    suspend fun pending(now: Long, limit: Int): List<LocalFile>
+
+    @Query(
+        "SELECT COUNT(*) AS files, COALESCE(SUM(local_file.size), 0) AS bytes FROM local_file " +
+            "JOIN source_folder ON source_folder.id = local_file.folder_id " +
+            "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0 AND local_file.state != 'VERIFIED'",
+    )
+    fun watchPending(): Flow<Totals>
+
+    @Query(
+        "SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM local_file WHERE state = 'VERIFIED'",
+    )
+    fun watchSafe(): Flow<Totals>
+
+    @Query(
+        "SELECT source_folder.kind AS kind, COUNT(*) AS count FROM local_file " +
+            "JOIN source_folder ON source_folder.id = local_file.folder_id " +
+            "WHERE local_file.state = 'VERIFIED' GROUP BY source_folder.kind",
+    )
+    fun watchByKind(): Flow<List<KindCount>>
+
+    @Query("SELECT * FROM local_file WHERE state = 'STUCK' ORDER BY mtime DESC LIMIT 50")
+    fun watchStuck(): Flow<List<LocalFile>>
+
+    @Query("SELECT MAX(last_seen) FROM local_file WHERE state = 'VERIFIED'")
+    suspend fun lastVerifiedAt(): Long?
+}
+
+@Dao
+interface RemoteDao {
+    @Insert
+    suspend fun insertAll(r: List<RemoteCopy>)
+
+    /** Same SHA-256 already in the group: only a new reference is added (section 6). */
+    @Query("SELECT * FROM remote_copy WHERE sha256 = :sha AND target = 'tg_main' ORDER BY part_no")
+    suspend fun bySha(sha: String): List<RemoteCopy>
+
+    @Query("DELETE FROM remote_copy WHERE target = 'tg_main'")
+    suspend fun forgetMain()
+}
+
+@Dao
+interface UsageDao {
+    @Query("SELECT * FROM data_usage WHERE date = :date")
+    suspend fun get(date: String): DataUsage?
+
+    @Query("SELECT * FROM data_usage WHERE date = :date")
+    fun watch(date: String): Flow<DataUsage?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(u: DataUsage)
+}

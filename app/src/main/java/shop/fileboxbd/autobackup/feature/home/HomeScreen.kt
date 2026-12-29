@@ -2,6 +2,7 @@ package shop.fileboxbd.autobackup.feature.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.material3.TextButton
+import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +56,39 @@ import shop.fileboxbd.autobackup.core.ui.FbIcons
 
 /** Stage 0: the home screen with no backup yet. Real numbers arrive in stage 1 onward. */
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
+fun HomeScreen(
+    modifier: Modifier = Modifier,
+    onTelegramTest: () -> Unit = {},
+    onSettings: () -> Unit = {},
+    vm: HomeViewModel = hiltViewModel(),
+) {
     val c = LocalFileBoxColors.current
+    val safe by vm.safe.collectAsState()
+    val pending by vm.pending.collectAsState()
+    val byKind by vm.byKind.collectAsState()
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) vm.refresh() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    fun n(kind: String) = byKind.filter { it.kind == kind }.sumOf { it.count }.toLong()
+    val counts = listOf(n("camera"), vm.waSnapshots.toLong(), n("screenshot"), n("document"))
+    val (title, sub) = when {
+        pending.files > 0 && safe.files > 0 -> "ব্যাকআপ চলছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি, ${BanglaFormat.size(pending.bytes)}"
+        pending.files > 0 -> "শুরু হচ্ছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি"
+        safe.files > 0 -> "সব নিরাপদ" to "${BanglaFormat.count(safe.files.toLong())} ফাইল, ${BanglaFormat.size(safe.bytes)}"
+        else -> "Telegram যুক্ত" to "অটো ব্যাকআপ চালু করলে ফাইল উঠতে শুরু করবে"
+    }
+    val note = when (vm.lastOutcome) {
+        "WAIT_WIFI" -> "Wi-Fi পেলে বাকিটা উঠবে"
+        "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
+        "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"
+        "NO_PERMISSION" -> "ফোল্ডার পড়ার অনুমতি নেই"
+        "FLOOD_WAIT" -> "Telegram একটু থামতে বলেছে, নিজেই আবার শুরু হবে"
+        "NO_SPACE" -> "বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
+        else -> vm.lastRun?.let { "শেষ ব্যাকআপ ${BanglaFormat.dateTime(it)}" } ?: "Telegram-এ লগইন হয়েছে"
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -55,8 +96,8 @@ fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TopRow()
-        FolderStack()
+        TopRow(onSettings)
+        FolderStack(counts, title, sub, note)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -68,9 +109,9 @@ fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
         ) {
             Icon(FbIcons.Info, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f)) {
-                Text("Telegram যুক্ত হয়েছে", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("এক জায়গায় কপি আছে", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Text(
-                    "এখনো কোনো ফাইলের কপি নেই। ফোল্ডার বাছাই আসবে পরের ধাপে।",
+                    "কপি থাকে আপনার নিজের Telegram-এ। SD কার্ড বা দ্বিতীয় অ্যাকাউন্টে দ্বিতীয় কপি আসবে পরের ধাপে।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.textMuted,
                 )
@@ -82,13 +123,13 @@ fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "একটা ফাইল তুলে আর নামিয়ে মিলিয়ে দেখুন",
+                if (vm.autoOn) "পরেরটা নিজে নিজে চলবে, ফোন চার্জে আর Wi-Fi-তে থাকলে রাতে বড় ফাইল" else "অটো ব্যাকআপ এখনো চালু হয়নি",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textMuted,
                 modifier = Modifier.weight(1f),
             )
             Button(
-                onClick = onTelegramTest,
+                onClick = { if (vm.autoOn) vm.runNow() else onSettings() },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -96,14 +137,15 @@ fun HomeScreen(modifier: Modifier = Modifier, onTelegramTest: () -> Unit = {}) {
                     contentColor = if (c.dark) Color(0xFF1A1A1A) else Color.White,
                 ),
             ) {
-                Text("পরীক্ষা করুন", style = MaterialTheme.typography.labelLarge)
+                Text(if (vm.autoOn) (if (vm.started) "চলছে" else "এখনই করুন") else "চালু করুন", style = MaterialTheme.typography.labelLarge)
             }
         }
+        TextButton(onClick = onTelegramTest) { Text("Telegram পরীক্ষা: একটা ফাইল তুলে মিলিয়ে দেখুন", color = c.textMuted) }
     }
 }
 
 @Composable
-private fun TopRow() {
+private fun TopRow(onSettings: () -> Unit) {
     val c = LocalFileBoxColors.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp),
@@ -126,6 +168,7 @@ private fun TopRow() {
                 .size(48.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(c.card)
+                .clickable(onClick = onSettings)
                 .semantics { contentDescription = "ডেটা আর সময়ের নিয়ম" },
             contentAlignment = Alignment.Center,
         ) {
@@ -140,7 +183,7 @@ private fun TopRow() {
  * the box itself grows with large system fonts.
  */
 @Composable
-private fun FolderStack() {
+private fun FolderStack(counts: List<Long>, title: String, sub: String, note: String) {
     val c = LocalFileBoxColors.current
     val labels = listOf("ক্যামেরা", "WhatsApp", "স্ক্রিনশট", "ডকুমেন্ট")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -171,7 +214,7 @@ private fun FolderStack() {
                     .padding(start = 12.dp, top = 6.dp),
             ) {
                 Text(
-                    labels[i],
+                    if (counts[i] > 0) labels[i] + " " + BanglaFormat.number(counts[i]) else labels[i],
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = tabFont),
                     color = c.folderText,
                     maxLines = 1,
@@ -195,14 +238,14 @@ private fun FolderStack() {
                     .background(BrandRedDark),
             )
             Text(
-                "Telegram যুক্ত",
+                title,
                 style = MaterialTheme.typography.displayMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 14.dp),
             )
             Text(
-                "অটো ব্যাকআপ চালু হবে পরের ধাপগুলোতে",
+                sub,
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -219,7 +262,7 @@ private fun FolderStack() {
             ) {
                 Icon(FbIcons.CheckCircle, contentDescription = null, tint = Color(0xFF006A42), modifier = Modifier.size(24.dp))
                 Text(
-                    "Telegram-এ লগইন হয়েছে",
+                    note,
                     style = MaterialTheme.typography.titleSmall,
                     color = Color(0xFF1A1A1A),
                     modifier = Modifier.weight(1f),

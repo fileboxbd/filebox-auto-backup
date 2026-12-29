@@ -73,8 +73,9 @@ fun AppNav() {
         },
     ) { padding ->
         NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-            composable("home") { HomeScreen(onTelegramTest = { nav.navigate("tgtest") }) }
+            composable("home") { HomeScreen(onTelegramTest = { nav.navigate("tgtest") }, onSettings = { nav.navigate("settings") }) }
             composable("tgtest") { TgTestScreen() }
+            composable("settings") { shop.fileboxbd.autobackup.feature.settings.SettingsScreen() }
             composable("files") { ComingSoonScreen("ফাইল", "খোঁজা ও নামানো আসবে ধাপ ৫-এ") }
             composable("whatsapp") { WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }) }
             composable("restore/{key}") { RestoreScreen(onDone = { nav.popBackStack() }) }

@@ -40,6 +40,22 @@ ABI split APKs (arm64-v8a, armeabi-v7a) plus one universal APK.
 - New phone: "Telegram থেকে আনুন" rebuilds the list from captions and manifests.
 - Needs phone tests (section 8.8) before stage 3 features are relied on.
 
+## Stage 3 (automatic engine)
+- Room tables from section 5 (`source_folder`, `local_file`, `remote_copy`, `data_usage`).
+- WorkManager: new photo/video content URI trigger (set again after every run), scan every
+  6 hours, WhatsApp chat copy at 2:30 with retries 3:30 and 5:00, big files from 2 a.m. on
+  Wi-Fi and charging, "এখনই করুন" as an expedited foreground job (dataSync). Slices of about
+  8 minutes; progress saved per file; next slice queued as a new worker.
+- Mobile data budget (off/50/100/200/500 MB, default 100), counted from bytes actually sent
+  on metered networks. Order: documents, WhatsApp chats, photos; video waits for Wi-Fi; the first
+  full backup waits for Wi-Fi.
+- Same SHA-256 is never uploaded twice (only a new reference row).
+- Watchdog: one notification a day at most when nothing went up for 24 hours, with the reason.
+- Battery: exemption request and brand steps (Xiaomi/Redmi/Poco, Realme/Oppo, Vivo, Samsung,
+  Tecno/Infinix/itel), with the brand's autostart page or App info as fallback.
+- Not yet: Android 14 UIDT job (the expedited foreground job is used instead), deleting old
+  snapshots from Telegram (the keep rule is written and tested, deletion is not switched on).
+
 ## Secrets (never in code)
 Read from `local.properties` on a PC, or from environment variables / GitHub Secrets:
 `TG_API_ID`, `TG_API_HASH`, `FILEBOX_KEYSTORE_FILE`, `FILEBOX_KEYSTORE_PASSWORD`,

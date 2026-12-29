@@ -1,0 +1,133 @@
+package shop.fileboxbd.autobackup.engine
+
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.whatsapp.WaApp
+import shop.fileboxbd.autobackup.whatsapp.WaDevice
+import shop.fileboxbd.autobackup.whatsapp.WaLayout
+import shop.fileboxbd.autobackup.whatsapp.WaRepo
+
+private fun foreground(n: Notifier, text: String) =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ForegroundInfo(Notifier.ID_WORK, n.working(text), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    } else {
+        ForegroundInfo(Notifier.ID_WORK, n.working(text))
+    }
+
+/**
+ * Files and photos. Each run is a slice of about 8 minutes; if work is left,
+ * the next slice is queued as a new worker (section 7).
+ */
+@HiltWorker
+class BackupWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val runner: BackupRunner,
+    private val scheduler: Scheduler,
+    private val notifier: Notifier,
+    private val kv: KeyValueStore,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ফাইল Telegram-এ উঠছে")
+
+    override suspend fun doWork(): Result {
+        val long = inputData.getBoolean(Scheduler.KEY_LONG, false)
+        if (long) runCatching { setForeground(getForegroundInfo()) }
+        val slice = if (long) 50L * 60 * 1000 else 8L * 60 * 1000
+        val outcome = runner.run(System.currentTimeMillis() + slice)
+        kv.putString(KEY_LAST_OUTCOME, outcome.name)
+        if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia() // trigger must be set again after each run
+        if (outcome == RunOutcome.MORE) scheduler.continueSoon(long)
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_LAST_OUTCOME = "last_outcome"
+    }
+}
+
+/** WhatsApp chat copy at night: 2:30, again 3:30 and 5:00 if WhatsApp had not written yet (section 7). */
+@HiltWorker
+class WhatsAppNightWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val repo: WaRepo,
+    private val device: WaDevice,
+    private val budget: DataBudget,
+    private val kv: KeyValueStore,
+    private val notifier: Notifier,
+    private val scheduler: Scheduler,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "WhatsApp চ্যাটের কপি উঠছে")
+
+    override suspend fun doWork(): Result {
+        scheduler.scheduleWhatsAppNight() // next nights
+        if (!device.hasFolderAccess() || kv.getLong(Scheduler.KEY_WA_ENABLED) == 0L) return Result.success()
+        runCatching { setForeground(getForegroundInfo()) }
+        val metered = device.onMeteredNetwork()
+        for (app in WaApp.entries) {
+            val root = WaLayout.findRoot(app, device.storage) ?: continue
+            if (repo.phone(app).isNullOrBlank()) continue // not set up for this app
+            val info = WaLayout.info(root)
+            val newest = info.newest ?: continue
+            if (System.currentTimeMillis() - newest.mtime > 48L * 3600 * 1000) {
+                notifier.alert(Notifier.ID_WA_STALE, "WhatsApp চ্যাটের কপি পুরোনো", "WhatsApp দুই দিন ধরে চ্যাটের কপি বানায়নি। WhatsApp-এর Chat backup একবার দেখে নিন।")
+            }
+            val fp = WaLayout.fingerprint(root)
+            if (kv.getString("wa_last_fp_${app.pkg}") == fp) continue // nothing new tonight
+            val size = WaLayout.chatFiles(root).sumOf { it.size }
+            if (metered && !budget.allows(size)) continue
+            try {
+                val m = repo.takeSnapshot(app, root) { _, _ -> }
+                budget.record(m.totalSize, metered)
+                kv.putString("wa_last_fp_${app.pkg}", fp)
+                if (!metered) repo.verify(m) { _, _ -> } // download check only on Wi-Fi
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+            if (!metered && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
+                runCatching { repo.uploadMedia(app, root) { _, _ -> } }
+            }
+        }
+        return Result.success()
+    }
+}
+
+/** Once a day: if nothing went up for 24 hours, say why (section 7). At most one a day. */
+@HiltWorker
+class WatchdogWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val runner: BackupRunner,
+    private val notifier: Notifier,
+    private val kv: KeyValueStore,
+    private val device: WaDevice,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val last = runner.lastRun() ?: return Result.success()
+        if (System.currentTimeMillis() - last < 24L * 3600 * 1000) return Result.success()
+        val today = DataBudget.today()
+        if (kv.getString(KEY_LAST_ALERT) == today) return Result.success()
+        val reason = when {
+            !device.hasFolderAccess() -> "ফোল্ডার পড়ার অনুমতি সরে গেছে।"
+            kv.getString(BackupWorker.KEY_LAST_OUTCOME) == RunOutcome.LOGGED_OUT.name -> "Telegram থেকে লগআউট হয়ে গেছে।"
+            kv.getString(BackupWorker.KEY_LAST_OUTCOME) == RunOutcome.WAIT_WIFI.name -> "Wi-Fi পাওয়া যায়নি।"
+            kv.getString(BackupWorker.KEY_LAST_OUTCOME) == RunOutcome.BUDGET_USED.name -> "আজকের মোবাইল ডেটার সীমা শেষ।"
+            else -> "ব্যাটারি সেভার হয়তো আটকেছে। অ্যাপের ব্যাটারি গাইড দেখুন।"
+        }
+        notifier.alert(Notifier.ID_WATCHDOG, "২৪ ঘণ্টা ব্যাকআপ হয়নি", reason)
+        kv.putString(KEY_LAST_ALERT, today)
+        return Result.success()
+    }
+
+    private companion object {
+        const val KEY_LAST_ALERT = "watchdog_last_alert"
+    }
+}

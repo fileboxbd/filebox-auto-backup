@@ -11,6 +11,8 @@ import shop.fileboxbd.autobackup.BuildConfig
 import shop.fileboxbd.autobackup.core.crypto.KeystoreDbKey
 import shop.fileboxbd.autobackup.core.kv.KeyValueStore
 import shop.fileboxbd.autobackup.data.DataStoreKv
+import shop.fileboxbd.autobackup.data.db.AppDb
+import androidx.room.Room
 import shop.fileboxbd.autobackup.telegram.DbKeyProvider
 import shop.fileboxbd.autobackup.telegram.TdConfig
 import shop.fileboxbd.autobackup.telegram.TransferDirs
@@ -45,4 +47,13 @@ object AppModule {
     @Provides
     @Singleton
     fun dirs(@ApplicationContext ctx: Context) = TransferDirs(ctx.cacheDir)
+
+    @Provides
+    @Singleton
+    fun db(@ApplicationContext ctx: Context): AppDb = Room.databaseBuilder(ctx, AppDb::class.java, "filebox.db").build()
+
+    @Provides fun folderDao(db: AppDb) = db.folders()
+    @Provides fun fileDao(db: AppDb) = db.files()
+    @Provides fun remoteDao(db: AppDb) = db.remote()
+    @Provides fun usageDao(db: AppDb) = db.usage()
 }

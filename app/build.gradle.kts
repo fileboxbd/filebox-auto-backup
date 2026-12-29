@@ -27,8 +27,8 @@ android {
         applicationId = "shop.fileboxbd.autobackup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0-stage2"
+        versionCode = 5
+        versionName = "0.3.0-stage3"
         buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
         buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
     }
@@ -101,6 +101,12 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.annotation)
     implementation(libs.zxing.core)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.work.runtime)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)

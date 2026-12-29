@@ -1,0 +1,146 @@
+package shop.fileboxbd.autobackup.engine
+
+import android.os.Environment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.data.db.FileDao
+import shop.fileboxbd.autobackup.data.db.FileState
+import shop.fileboxbd.autobackup.data.db.FolderDao
+import shop.fileboxbd.autobackup.data.db.LocalFile
+import shop.fileboxbd.autobackup.data.db.RemoteCopy
+import shop.fileboxbd.autobackup.data.db.RemoteDao
+import shop.fileboxbd.autobackup.scan.FolderScanner
+import shop.fileboxbd.autobackup.scan.Hasher
+import shop.fileboxbd.autobackup.telegram.FileSource
+import shop.fileboxbd.autobackup.telegram.GroupRepo
+import shop.fileboxbd.autobackup.telegram.NoSpaceException
+import shop.fileboxbd.autobackup.telegram.TdClient
+import shop.fileboxbd.autobackup.telegram.TdException
+import shop.fileboxbd.autobackup.telegram.Uploader
+import shop.fileboxbd.autobackup.whatsapp.WaDevice
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class RunOutcome { DONE, MORE, WAIT_WIFI, BUDGET_USED, LOGGED_OUT, NO_PERMISSION, FLOOD_WAIT, NO_SPACE }
+
+/**
+ * One slice of backup work. A worker gets about 10 minutes, so this stops at [deadline],
+ * saves after every file, and says whether more is left for the next worker (section 7).
+ */
+@Singleton
+class BackupRunner @Inject constructor(
+    private val td: TdClient,
+    private val groups: GroupRepo,
+    private val uploader: Uploader,
+    private val scanner: FolderScanner,
+    private val folders: FolderDao,
+    private val files: FileDao,
+    private val remote: RemoteDao,
+    private val budget: DataBudget,
+    private val device: WaDevice,
+    private val kv: KeyValueStore,
+) {
+    suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome = withContext(Dispatchers.IO) {
+        if (!device.hasFolderAccess()) return@withContext RunOutcome.NO_PERMISSION
+        if (td.auth.value !is org.drinkless.tdlib.TdApi.AuthorizationStateReady) {
+            td.start()
+            return@withContext RunOutcome.LOGGED_OUT
+        }
+        scanner.ensureDefaults()
+        if (scanFirst) scanner.scan()
+        val metered = device.onMeteredNetwork()
+        val firstDone = kv.getLong(KEY_FIRST_DONE) != null
+        if (metered && !firstDone) return@withContext RunOutcome.WAIT_WIFI // first full backup only on Wi-Fi
+
+        val chatId = groups.ensureGroup().chatId
+        val dev = kv.getString("device_id") ?: java.util.UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
+        val byId = folders.all().associateBy { it.id }
+        val storage = Environment.getExternalStorageDirectory()
+        val queue = files.pending(System.currentTimeMillis(), 500)
+            .mapNotNull { f -> byId[f.folderId]?.let { f to it } }
+            .sortedBy { (f, folder) -> Priority.rank(folder.kind, f.relPath) }
+
+        var skippedForWifi = false
+        for ((f, folder) in queue) {
+            if (System.currentTimeMillis() > deadline) return@withContext RunOutcome.MORE
+            if (metered && !Priority.allowedOnMobile(folder.kind, f.relPath, folder.rule)) {
+                skippedForWifi = true
+                continue
+            }
+            if (metered && !budget.allows(f.size)) return@withContext RunOutcome.BUDGET_USED
+            val file = File(folder.path, f.relPath)
+            if (!file.isFile) {
+                files.update(f.copy(deletedLocally = true))
+                continue
+            }
+            try {
+                backupOne(f, file, storage, chatId, dev, metered)
+            } catch (e: CancellationException) {
+                files.get(f.id)?.let { files.update(it.copy(state = FileState.QUEUED)) }
+                throw e
+            } catch (e: TdException) {
+                val wait = e.retryAfter
+                if (wait != null) {
+                    files.update(f.copy(state = FileState.RETRY_WAIT, nextTryAt = System.currentTimeMillis() + wait * 1000L, lastError = "flood"))
+                    return@withContext RunOutcome.FLOOD_WAIT
+                }
+                failed(f, e.message)
+            } catch (e: NoSpaceException) {
+                files.update(f.copy(state = FileState.QUEUED))
+                return@withContext RunOutcome.NO_SPACE
+            } catch (e: Exception) {
+                failed(f, e.message ?: e.javaClass.simpleName)
+            }
+        }
+        if (!metered && !skippedForWifi && files.pending(Long.MAX_VALUE, 1).isEmpty()) {
+            kv.putLong(KEY_FIRST_DONE, System.currentTimeMillis())
+        }
+        kv.putLong(KEY_LAST_RUN, System.currentTimeMillis())
+        if (skippedForWifi) RunOutcome.WAIT_WIFI else RunOutcome.DONE
+    }
+
+    private suspend fun backupOne(f: LocalFile, file: File, storage: File, chatId: Long, dev: String, metered: Boolean) {
+        val size = file.length()
+        val mtime = file.lastModified()
+        val sha = Hasher.sha256(file)
+        files.update(f.copy(size = size, mtime = mtime, sha256 = sha, state = FileState.UPLOADING))
+        val now = System.currentTimeMillis()
+        val existing = remote.bySha(sha)
+        if (existing.isNotEmpty()) {
+            // Already in the group: only a new reference.
+            remote.insertAll(existing.map { it.copy(id = 0, fileId = f.id, verifiedAt = now) })
+        } else {
+            val rel = runCatching { file.relativeTo(storage).invariantSeparatorsPath }.getOrDefault(file.name)
+            val r = uploader.upload(FileSource(file), rel, "file", dev, chatId)
+            budget.record(size, metered)
+            if (!r.verified) error("size check failed")
+            remote.insertAll(
+                r.parts.map {
+                    RemoteCopy(fileId = f.id, sha256 = r.sha256, target = "tg_main", chatId = chatId, messageId = it.messageId, partNo = it.partNo, partTotal = r.parts.size, remoteSize = it.remoteSize, verifiedAt = now, verifyKind = "size")
+                },
+            )
+            if (r.sha256 != sha) error("file changed while uploading")
+        }
+        // Changed while it was going up: back to FOUND next time (section 5).
+        val state = if (file.length() != size || file.lastModified() != mtime) FileState.CHANGED else FileState.VERIFIED
+        files.update(f.copy(size = size, mtime = mtime, sha256 = sha, state = state, lastSeen = now, attempts = 0, lastError = null))
+    }
+
+    private suspend fun failed(f: LocalFile, why: String?) {
+        val attempts = f.attempts + 1
+        val state = if (attempts >= MAX_ATTEMPTS) FileState.STUCK else FileState.RETRY_WAIT
+        val backoff = 15L * 60 * 1000 * attempts
+        files.update(f.copy(state = state, attempts = attempts, nextTryAt = System.currentTimeMillis() + backoff, lastError = why?.take(200)))
+    }
+
+    suspend fun lastRun(): Long? = kv.getLong(KEY_LAST_RUN)
+
+    companion object {
+        const val KEY_FIRST_DONE = "first_full_backup_done"
+        const val KEY_LAST_RUN = "last_backup_run"
+        private const val MAX_ATTEMPTS = 5
+    }
+}
