@@ -28,8 +28,9 @@ cp ../../LICENSE_1_0.txt "$OUT/"
 (cd "$OUT" && find jniLibs -name '*.so' -exec sha256sum {} \; > SHA256SUMS && cat SHA256SUMS)
 echo "$TDLIB_COMMIT" > "$OUT/COMMIT"
 
-# 16 KB page size: every LOAD segment of every .so must be aligned to 2**14 or more.
-for so in $(find "$OUT/jniLibs" -name '*.so'); do
+# 16 KB page size applies to 64-bit devices: every LOAD segment of the arm64 .so must be
+# aligned to 2**14 or more. (32-bit ARM phones use 4 KB pages, so armeabi-v7a is not checked.)
+for so in $(find "$OUT/jniLibs/arm64-v8a" -name '*.so'); do
   objdump -p "$so" | awk -v f="$so" '/LOAD/ { split($NF, a, "\\*\\*"); if (a[2] < 14) { print "not 16 KB aligned: " f; bad=1 } } END { exit bad }'
 done
 echo "TDLib ready"
