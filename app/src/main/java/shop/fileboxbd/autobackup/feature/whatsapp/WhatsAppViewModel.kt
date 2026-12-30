@@ -100,6 +100,12 @@ class WhatsAppViewModel @Inject constructor(
         else "যাচাইয়ে কিছু ফাইল মেলেনি। আবার চ্যাটের কপি নিন।"
     }
 
+    fun deleteSnapshot(m: Manifest) = act {
+        repo.deleteSnapshot(m)
+        good = true
+        message = BanglaFormat.dateTime(m.takenAt) + "-এর চ্যাটের কপি মুছে ফেলা হয়েছে।"
+    }
+
     fun uploadMedia(app: WaApp) = act {
         val n = repo.uploadMedia(app, rootOf(app), onStatus = ::show)
         good = true

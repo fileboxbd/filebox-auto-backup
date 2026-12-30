@@ -45,7 +45,7 @@ private fun dayOf(t: Long): LocalDate = Instant.ofEpochMilli(t).atZone(ZoneId.sy
 
 /** Screen 13: the last 30 days. A day without a copy is grey. */
 @Composable
-fun WaTop(snapshots: List<Manifest>, autoOn: Boolean, busy: Boolean, onRestore: (Manifest) -> Unit, onPapers: () -> Unit) {
+fun WaTop(snapshots: List<Manifest>, autoOn: Boolean, busy: Boolean, onRestore: (Manifest) -> Unit, onPapers: () -> Unit, onDelete: (Manifest) -> Unit = {}) {
     val c = LocalFileBoxColors.current
     val today = LocalDate.now()
     val start = today.minusDays(29)
@@ -109,6 +109,7 @@ fun WaTop(snapshots: List<Manifest>, autoOn: Boolean, busy: Boolean, onRestore: 
         if (snap != null) {
             Body(BanglaFormat.dateTime(snap.waBackupTime.takeIf { it > 0 } ?: snap.takenAt) + ", " + BanglaFormat.size(snap.totalSize))
             PrimaryButton("এই দিনের চ্যাট ফেরত আনুন", enabled = !busy) { onRestore(snap) }
+            QuietButton("এই দিনের কপি মুছুন", enabled = !busy) { onDelete(snap) }
         } else {
             Muted("এখনো কোনো কপি নেই। রাতে WhatsApp নিজের কপি বানানোর পর এখানে আসবে।")
         }

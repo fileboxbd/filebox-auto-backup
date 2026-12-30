@@ -30,7 +30,11 @@ class HomeViewModel @Inject constructor(
     remote: shop.fileboxbd.autobackup.data.db.RemoteDao,
     private val device: shop.fileboxbd.autobackup.whatsapp.WaDevice,
     private val second: shop.fileboxbd.autobackup.restore.SecondCopy,
+    private val sync: shop.fileboxbd.autobackup.telegram.IndexSync,
+    private val remoteFiles: shop.fileboxbd.autobackup.data.index.RemoteFileDao,
 ) : ViewModel() {
+    val searching = sync.running
+    var otherPhone by mutableStateOf(false); private set
     val onSd = remote.watchCount("sd").stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val problems = files.watchProblems().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val current = shop.fileboxbd.autobackup.engine.Progress.current
@@ -60,6 +64,8 @@ class HomeViewModel @Inject constructor(
             lastRun = runner.lastRun()
             sdOn = second.tree() != null
             waMedia = wa.mediaCount()
+            otherPhone = kv.getLong(KEY_NEWPHONE_SEEN) == null &&
+                remoteFiles.anyFromOther(kv.getString("device_id") ?: "") != null
             access = device.hasFolderAccess()
             lowSpace = runCatching { device.freeBytes() < 500L * 1024 * 1024 }.getOrDefault(false)
             freeable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -68,8 +74,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun newPhoneSeen() {
+        otherPhone = false
+        viewModelScope.launch { kv.putLong(KEY_NEWPHONE_SEEN, 1) }
+    }
+
     fun runNow() {
         scheduler.runNow()
         started = true
+    }
+
+    private companion object {
+        const val KEY_NEWPHONE_SEEN = "newphone_offer_seen"
     }
 }

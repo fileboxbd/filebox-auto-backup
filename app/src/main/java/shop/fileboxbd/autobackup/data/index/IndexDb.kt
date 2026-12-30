@@ -103,6 +103,12 @@ interface RemoteFileDao {
 
     @Query("DELETE FROM remote_file WHERE sha256 = :sha")
     suspend fun forgetSha(sha: String)
+
+    @Query("DELETE FROM remote_file WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("SELECT * FROM remote_file WHERE kind = 'file' AND device_id != :dev LIMIT 1")
+    suspend fun anyFromOther(dev: String): RemoteFile?
 }
 
 @Dao

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -92,6 +93,8 @@ class FreeSpaceViewModel @Inject constructor(
     var loading by mutableStateOf(true); private set
     var checking by mutableStateOf(false); private set
     var agreed by mutableStateOf(false)
+    /** All backed-up files by default; the person can narrow to the old ones (owner, 30 Dec). */
+    var onlyOld by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
     private var pendingDelete: List<Freeable> = emptyList()
 
@@ -103,7 +106,7 @@ class FreeSpaceViewModel @Inject constructor(
         viewModelScope.launch {
             loading = true
             val byId = folders.all().associateBy { it.id }
-            val before = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+            val before = if (onlyOld) System.currentTimeMillis() - 30L * 24 * 3600 * 1000 else Long.MAX_VALUE
             val list = withContext(Dispatchers.IO) {
                 files.freeable(before).mapNotNull { f ->
                     val folder = byId[f.folderId] ?: return@mapNotNull null
@@ -117,9 +120,13 @@ class FreeSpaceViewModel @Inject constructor(
             }
             items.clear()
             items.addAll(list)
-            list.forEach { if (it.twoCopies) selected[it.f.id] = true }
+            selected.clear()
             loading = false
         }
+    }
+
+    fun selectAll(on: Boolean) {
+        items.forEach { selected[it.f.id] = on }
     }
 
     fun ready(x: Freeable) = x.twoCopies || checkedNow[x.f.id] == true
@@ -225,7 +232,11 @@ fun FreeSpaceScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: FreeSpaceVie
             "${BanglaFormat.size(chosen.sumOf { it.f.size })} খালি হবে",
             style = MaterialTheme.typography.headlineMedium, color = c.text,
         )
-        Muted("৩০ দিনের পুরোনো ফাইল, যেগুলোর কপি নিশ্চিতভাবে আছে। WhatsApp-এর চ্যাটের ফাইল কখনো এখানে আসে না।")
+        Muted("যেসব ফাইলের কপি আপনার Telegram-এ উঠে আছে, সেগুলো এখানে। বেছে নিয়ে ফোন থেকে মুছলে জায়গা খালি হবে, কপি Telegram-এ থেকে যাবে। WhatsApp-এর চ্যাটের ফাইল কখনো এখানে আসে না।")
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            shop.fileboxbd.autobackup.core.ui.Choice("সব ফাইল", !vm.onlyOld) { vm.onlyOld = false; vm.load() }
+            shop.fileboxbd.autobackup.core.ui.Choice("৩০ দিনের পুরোনো", vm.onlyOld) { vm.onlyOld = true; vm.load() }
+        }
         vm.note?.let { Note(it, shop.fileboxbd.autobackup.core.ui.Tone.SAFE) }
         if (vm.loading) {
             Muted("তালিকা বানানো হচ্ছে…")
@@ -242,7 +253,9 @@ fun FreeSpaceScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: FreeSpaceVie
                 QuietButton("SD কার্ডে কপি চালু করুন") { onSettings() }
             }
         }
-        vm.items.take(150).forEach { x ->
+        val allOn = vm.items.isNotEmpty() && vm.items.all { vm.selected[it.f.id] == true }
+        QuietButton(if (allOn) "সব বাদ দিন" else "সব বাছুন (${BanglaFormat.count(vm.items.size.toLong())})") { vm.selectAll(!allOn) }
+        vm.items.take(300).forEach { x ->
             val sel = vm.selected[x.f.id] == true
             val ready = vm.ready(x)
             Row(
@@ -251,6 +264,9 @@ fun FreeSpaceScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: FreeSpaceVie
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = sel, onCheckedChange = { vm.selected[x.f.id] = it }, colors = CheckboxDefaults.colors(checkedColor = BrandRed))
+                shop.fileboxbd.autobackup.core.ui.ThumbBox("t:${x.f.id}", x.file.name, Modifier.padding(end = 10.dp).size(48.dp)) {
+                    shop.fileboxbd.autobackup.core.media.Thumbs.local(x.file)
+                }
                 Column(Modifier.weight(1f)) {
                     Body(x.file.name)
                     Text(

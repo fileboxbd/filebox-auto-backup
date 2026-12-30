@@ -77,6 +77,7 @@ class WaRepo @Inject constructor(
     private val index: RemoteIndex,
     private val kv: KeyValueStore,
     private val list: shop.fileboxbd.autobackup.telegram.IndexSync,
+    private val td: shop.fileboxbd.autobackup.telegram.TdClient,
 ) {
     private val base = File(ctx.filesDir, "wa")
     private val manifests = File(base, "snapshots")
@@ -151,6 +152,38 @@ class WaRepo @Inject constructor(
             } finally {
                 local.dir.deleteRecursively()
             }
+        }
+    }
+
+    /**
+     * Deletes one chat copy from Telegram when the person asks (owner, 30 Dec). Files that other
+     * copies still use are kept, so every other day can still be brought back.
+     */
+    suspend fun deleteSnapshot(m: Manifest) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val chatId = groups.ensureGroup().chatId
+            val others = snapshots().filter { !(it.pkg == m.pkg && it.id == m.id) }.flatMap { s -> s.files.map { it.sha256 } }.toSet()
+            val uploaded = readMap("uploaded.json")
+            val ids = ArrayList<Long>()
+            for (f in m.files.distinctBy { it.sha256 }) {
+                if (f.sha256 in others) continue
+                ids += f.messageIds
+                uploaded.remove(f.sha256)
+            }
+            // The copy's own list, sent as "<pkg>/.snapshots/<id>.json".
+            val name = "${m.pkg}/.snapshots/${m.id}.json"
+            runCatching {
+                val found = td.send(org.drinkless.tdlib.TdApi.SearchChatMessages(chatId, null, "${m.id}.json", null, 0, 0, 20, org.drinkless.tdlib.TdApi.SearchMessagesFilterDocument()))
+                found.messages.filter { msg ->
+                    (msg.content as? org.drinkless.tdlib.TdApi.MessageDocument)?.caption?.text
+                        ?.let { shop.fileboxbd.autobackup.core.caption.Caption.parse(it)?.path } == name
+                }.forEach { ids += it.id }
+            }
+            for (chunk in ids.distinct().chunked(100)) {
+                td.send(org.drinkless.tdlib.TdApi.DeleteMessages(chatId, chunk.toLongArray(), true))
+            }
+            writeMap("uploaded.json", uploaded)
+            File(manifests, "${m.pkg}_${m.id}.json").delete()
         }
     }
 

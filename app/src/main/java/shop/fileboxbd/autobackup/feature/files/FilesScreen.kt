@@ -1,6 +1,14 @@
 package shop.fileboxbd.autobackup.feature.files
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.window.Dialog
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,7 +103,12 @@ class FilesViewModel @Inject constructor(
     private val fetcher: FileFetch,
     private val thumbs: RemoteThumbs,
     private val device: WaDevice,
+    private val deleter: shop.fileboxbd.autobackup.restore.BackupDeleter,
 ) : ViewModel() {
+    val selected = androidx.compose.runtime.mutableStateListOf<Long>()
+    var note by mutableStateOf<String?>(null)
+    var deleting by mutableStateOf(false); private set
+    private var pending: List<RemoteFile> = emptyList()
     private val q = MutableStateFlow("")
     var query by mutableStateOf("")
         private set
@@ -129,7 +142,7 @@ class FilesViewModel @Inject constructor(
     fun localOf(r: RemoteFile): File? = anyLocal(r)?.takeIf { it.length() == r.size }
 
     /** For the picture only, a file at the same place is good enough even if it changed a little. */
-    private fun anyLocal(r: RemoteFile): File? {
+    fun anyLocal(r: RemoteFile): File? {
         val f = if (r.kind == "wa_media") {
             val app = WaApp.of(r.path.substringBefore('/')) ?: return null
             val root = WaLayout.findRoot(app, device.storage) ?: return null
@@ -160,6 +173,34 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    fun toggle(r: RemoteFile) {
+        if (r.id in selected) selected.remove(r.id) else selected.add(r.id)
+    }
+
+    /** Remember what to delete while the system's own question is up. */
+    fun setPending(items: List<RemoteFile>) {
+        pending = items
+    }
+
+    fun phoneFiles(items: List<RemoteFile>): List<File> = items.mapNotNull { anyLocal(it) }
+
+    /** Deletes the backup copies (and, after the system said yes, the phone copies are already gone). */
+    fun deleteBackup(items: List<RemoteFile> = pending, alsoPhone: Boolean = false) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            deleting = true
+            if (alsoPhone && android.os.Build.VERSION.SDK_INT < 30) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { phoneFiles(items).forEach { it.delete() } }
+            }
+            val n = runCatching { deleter.delete(items) }.getOrDefault(0)
+            note = if (n == items.size) "${BanglaFormat.count(n.toLong())} ফাইল মুছে ফেলা হয়েছে।"
+            else "${BanglaFormat.count(n.toLong())} ফাইল মুছেছে, বাকিগুলো মোছা গেল না। নেট দেখে আবার চেষ্টা করুন।"
+            selected.clear()
+            pending = emptyList()
+            deleting = false
+        }
+    }
+
     fun fetch(r: RemoteFile) {
         if (fetches[r.id] is Fetch.Running) return
         viewModelScope.launch {
@@ -175,7 +216,7 @@ class FilesViewModel @Inject constructor(
 
 private fun isPicture(r: RemoteFile) = mediaTypeOf(r.path).let { it == MediaType.PHOTO || it == MediaType.VIDEO }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel()) {
     val c = LocalFileBoxColors.current
@@ -186,7 +227,40 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
     val present = remember(all) { all.map { sourceOfPath(it.path) }.toSet() }
     var shown by remember(vm.source, vm.period, vm.query) { mutableIntStateOf(60) }
     var open by remember { mutableStateOf<RemoteFile?>(null) }
+    var ask by remember { mutableStateOf<List<RemoteFile>?>(null) }
+    val selecting = vm.selected.isNotEmpty()
+    val sys = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode == android.app.Activity.RESULT_OK) vm.deleteBackup(alsoPhone = true)
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun doDelete(items: List<RemoteFile>, alsoPhone: Boolean) {
+        if (!alsoPhone) { vm.deleteBackup(items); return }
+        vm.setPending(items)
+        scope.launch {
+            val sender = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                shop.fileboxbd.autobackup.core.media.PhoneDelete.request(ctx, vm.phoneFiles(items))
+            }
+            if (sender != null) {
+                LockState.expectReturn()
+                sys.launch(IntentSenderRequest.Builder(sender).build())
+            } else {
+                vm.deleteBackup(items, alsoPhone = true)
+            }
+        }
+    }
     FbScreen("ফাইল") {
+        if (selecting) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).padding(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Body("${BanglaFormat.count(vm.selected.size.toLong())} বাছাই", Modifier.weight(1f).padding(start = 8.dp))
+                TextButton(onClick = { vm.selected.clear(); vm.selected.addAll(list.map { it.id }) }) { Text("সব") }
+                TextButton(onClick = { vm.selected.clear() }) { Text("বাদ") }
+                TextButton(onClick = { ask = all.filter { it.id in vm.selected } }) { Text("মুছুন", color = BrandRed) }
+            }
+        }
+        vm.note?.let { Note(it, Tone.SAFE) { vm.note = null } }
         OutlinedTextField(
             value = vm.query,
             onValueChange = vm::onQuery,
@@ -217,11 +291,17 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
             pics.take(shown).chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { r ->
-                        ThumbBox(
-                            key = "f:${r.id}", name = r.path,
-                            modifier = Modifier.weight(1f).aspectRatio(1f).clickable { open = r },
-                            contentDescription = sourceOfPath(r.path).label + ", " + BanglaFormat.date(r.mtime * 1000),
-                        ) { vm.thumb(r) }
+                        Box(Modifier.weight(1f).aspectRatio(1f)) {
+                            ThumbBox(
+                                key = "f:${r.id}", name = r.path,
+                                modifier = Modifier.fillMaxSize().combinedClickable(
+                                    onClick = { if (selecting) vm.toggle(r) else open = r },
+                                    onLongClick = { vm.toggle(r) },
+                                ),
+                                contentDescription = sourceOfPath(r.path).label + ", " + BanglaFormat.date(r.mtime * 1000),
+                            ) { vm.thumb(r) }
+                            if (r.id in vm.selected) SelectedMark()
+                        }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -232,7 +312,9 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
             if (pics.isNotEmpty()) Muted("অন্যান্য ফাইল")
             others.take(150).forEach { r ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable { open = r }
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(if (r.id in vm.selected) c.folders[1] else c.card)
+                        .combinedClickable(onClick = { if (selecting) vm.toggle(r) else open = r }, onLongClick = { vm.toggle(r) })
                         .heightIn(min = 64.dp).padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -247,45 +329,82 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
         QuietButton(if (vm.syncing) "হালনাগাদ হচ্ছে…" else "Telegram থেকে তালিকা হালনাগাদ", enabled = !vm.syncing) { vm.refreshIndex() }
         Muted("নামানো ফাইল যায় Download/FileBox Restore ফোল্ডারে।")
     }
-    open?.let { r -> Preview(vm, r, onOpen = { openFile(ctx, it) }) { open = null } }
+    open?.let { r -> Preview(vm, r, onOpen = { openFile(ctx, it) }, onDelete = { ask = listOf(r); open = null }) { open = null } }
+    ask?.let { items ->
+        val onPhone = vm.phoneFiles(items).isNotEmpty()
+        DeleteDialog(items.size, onPhone, onBackup = { doDelete(items, false); ask = null }, onBoth = { doDelete(items, true); ask = null }) { ask = null }
+    }
 }
 
 @Composable
-private fun Preview(vm: FilesViewModel, r: RemoteFile, onOpen: (File) -> Unit, onDismiss: () -> Unit) {
+private fun Preview(vm: FilesViewModel, r: RemoteFile, onOpen: (File) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val c = LocalFileBoxColors.current
     val f = vm.fetches[r.id]
     val local = remember(r.id) { vm.localOf(r) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.card).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(sourceOfPath(r.path).label, style = MaterialTheme.typography.titleLarge, color = c.text)
+            if (isPicture(r)) {
+                ThumbBox("p:${r.id}", r.path, Modifier.fillMaxWidth().aspectRatio(1f)) { vm.thumb(r, big = true) }
+            }
+            Text(r.name, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+            Text(
+                BanglaFormat.size(r.size) + (if (r.mtime > 0) " · " + BanglaFormat.dateTime(r.mtime * 1000) else ""),
+                style = MaterialTheme.typography.bodyMedium, color = c.text,
+            )
+            if (local != null) Text("এটা এখনো ফোনে আছে, কপি Telegram-এ।", color = Safe, style = MaterialTheme.typography.bodySmall)
+            when (f) {
+                is Fetch.Running -> LinearProgressIndicator(progress = { f.p }, color = BrandRed, modifier = Modifier.fillMaxWidth())
+                is Fetch.Done -> Text("নামানো হয়েছে: Download/FileBox Restore ফোল্ডারে।", color = Safe, style = MaterialTheme.typography.bodySmall)
+                Fetch.Failed -> Text("নামানো গেল না। আবার চেষ্টা করুন।", color = BrandRed, style = MaterialTheme.typography.bodySmall)
+                null -> Unit
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = onDelete) { Text("মুছুন", color = BrandRed) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("বন্ধ", color = c.text) }
+                when (f) {
+                    is Fetch.Done -> TextButton(onClick = { onOpen(f.file) }) { Text("খুলুন", color = BrandRed) }
+                    is Fetch.Running -> TextButton(onClick = {}, enabled = false) { Text("নামছে…") }
+                    else -> TextButton(onClick = { vm.fetch(r) }) { Text("ফোনে নামান", color = BrandRed) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteDialog(count: Int, onPhone: Boolean, onBackup: () -> Unit, onBoth: () -> Unit, onDismiss: () -> Unit) {
+    val c = LocalFileBoxColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(sourceOfPath(r.path).label) },
+        title = { Text(if (count == 1) "এই ফাইলটা মুছবেন?" else "${BanglaFormat.count(count.toLong())} ফাইল মুছবেন?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isPicture(r)) {
-                    ThumbBox("p:${r.id}", r.path, Modifier.fillMaxWidth().aspectRatio(1f)) { vm.thumb(r, big = true) }
-                }
-                Text(r.name, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
-                Text(
-                    BanglaFormat.size(r.size) + (if (r.mtime > 0) " · " + BanglaFormat.dateTime(r.mtime * 1000) else ""),
-                    style = MaterialTheme.typography.bodyMedium, color = c.text,
-                )
-                if (local != null) Text("এটা এখনো ফোনে আছে, কপি Telegram-এ।", color = Safe, style = MaterialTheme.typography.bodySmall)
-                when (f) {
-                    is Fetch.Running -> LinearProgressIndicator(progress = { f.p }, color = BrandRed, modifier = Modifier.fillMaxWidth())
-                    is Fetch.Done -> Text("নামানো হয়েছে, মিলিয়ে দেখা।", color = Safe, style = MaterialTheme.typography.bodySmall)
-                    Fetch.Failed -> Text("নামানো গেল না। আবার চেষ্টা করুন।", color = BrandRed, style = MaterialTheme.typography.bodySmall)
-                    null -> Unit
-                }
-            }
+            Text(
+                if (onPhone) "\"ব্যাকআপ থেকে\" চাপলে শুধু আপনার Telegram-এর কপি মুছবে, ফোনেরটা থাকবে, আর এটা আর ওঠানো হবে না। " +
+                    "\"দুই জায়গা থেকে\" চাপলে ফোন থেকেও মুছবে। মোছা ফাইল আর ফেরানো যাবে না।"
+                else "আপনার Telegram-এর ব্যাকআপ থেকে মুছে যাবে। ফোনে এর কোনো কপি নেই, তাই আর ফেরানো যাবে না।",
+            )
         },
         confirmButton = {
-            when (f) {
-                is Fetch.Done -> TextButton(onClick = { onOpen(f.file) }) { Text("খুলুন", color = BrandRed) }
-                is Fetch.Running -> TextButton(onClick = {}, enabled = false) { Text("নামছে…") }
-                else -> TextButton(onClick = { vm.fetch(r) }) { Text("নামান", color = BrandRed) }
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                TextButton(onClick = onBackup) { Text("ব্যাকআপ থেকে মুছুন", color = BrandRed) }
+                if (onPhone) TextButton(onClick = onBoth) { Text("দুই জায়গা থেকে মুছুন", color = BrandRed) }
+                TextButton(onClick = onDismiss) { Text("না", color = c.text) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("বন্ধ") } },
     )
+}
+
+@Composable
+private fun SelectedMark() {
+    Box(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x66C8021C)),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) { Icon(FbIcons.CheckCircle, contentDescription = "বাছাই করা", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(32.dp)) }
 }
 
 private fun openFile(ctx: android.content.Context, file: File) {

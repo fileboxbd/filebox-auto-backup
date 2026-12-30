@@ -24,6 +24,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +79,17 @@ fun WhatsAppScreen(onRestore: (Snap) -> Unit, onPapers: () -> Unit = {}, vm: Wha
             style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
         )
 
-        WaTop(vm.snapshots, vm.autoOn, vm.busy, onRestore = { onRestore(it) }, onPapers = onPapers)
+        var toDelete by remember { mutableStateOf<Snap?>(null) }
+        WaTop(vm.snapshots, vm.autoOn, vm.busy, onRestore = { onRestore(it) }, onPapers = onPapers, onDelete = { toDelete = it })
+        toDelete?.let { d ->
+            AlertDialog(
+                onDismissRequest = { toDelete = null },
+                title = { Text("এই দিনের চ্যাটের কপি মুছবেন?") },
+                text = { Text(BanglaFormat.dateTime(d.takenAt) + "-এর কপিটা আপনার Telegram থেকে মুছে যাবে, আর ফেরানো যাবে না। অন্য দিনের কপি যেমন আছে তেমনই থাকবে।") },
+                confirmButton = { TextButton(onClick = { vm.deleteSnapshot(d); toDelete = null }) { Text("মুছুন", color = BrandRed) } },
+                dismissButton = { TextButton(onClick = { toDelete = null }) { Text("না") } },
+            )
+        }
 
         vm.ongoingRestore?.let { key ->
             val snap = vm.snapshots.firstOrNull { "${it.pkg}_${it.id}" == key }
@@ -143,6 +155,7 @@ fun WhatsAppScreen(onRestore: (Snap) -> Unit, onPapers: () -> Unit = {}, vm: Wha
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!s.verified) TextButton(onClick = { vm.verify(s) }, enabled = !vm.busy) { Text("যাচাই করুন", color = BrandRed) }
                     TextButton(onClick = { onRestore(s) }, enabled = !vm.busy) { Text("এটা ফেরত আনুন", color = BrandRed) }
+                    TextButton(onClick = { toDelete = s }, enabled = !vm.busy) { Text("মুছুন", color = c.textMuted) }
                 }
             }
         }

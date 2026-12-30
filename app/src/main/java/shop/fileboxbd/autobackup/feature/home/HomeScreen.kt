@@ -64,8 +64,10 @@ fun HomeScreen(
     onFreeSpace: () -> Unit = {},
     onTransfers: () -> Unit = {},
     onFiles: (String?) -> Unit = {},
+    onNewPhone: () -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
 ) {
+    val searching by vm.searching.collectAsState()
     val onSd by vm.onSd.collectAsState()
     val problems by vm.problems.collectAsState()
     val live by vm.current.collectAsState()
@@ -111,6 +113,13 @@ fun HomeScreen(
             if (vm.sdOn && onSd > 0) "Telegram ও SD কার্ড" else "শুধু আপনার Telegram-এ",
             "প্রমাণ দেখুন", Color(0xFF006A42), Modifier.fillMaxWidth(), onProof,
         )
+        if (searching) Text("Telegram-এ আগের ব্যাকআপ খোঁজা হচ্ছে…", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        if (vm.otherPhone) {
+            shop.fileboxbd.autobackup.core.ui.Note("আগের ফোনের ব্যাকআপ পাওয়া গেছে। এই ফোনে আনতে চাপুন") {
+                vm.newPhoneSeen()
+                onNewPhone()
+            }
+        }
         val warn = when {
             !vm.access -> "ফোল্ডার পড়ার অনুমতি নেই, ব্যাকআপ থেমে আছে"
             vm.lastOutcome == "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"

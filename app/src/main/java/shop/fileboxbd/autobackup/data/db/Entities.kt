@@ -27,6 +27,8 @@ object FileState {
     const val RETRY_WAIT = "RETRY_WAIT"
     const val STUCK = "STUCK"
     const val CHANGED = "CHANGED"
+    /** The person deleted its backup but kept the file: it is not sent again unless it changes. */
+    const val SKIPPED = "SKIPPED"
 }
 
 @Entity(

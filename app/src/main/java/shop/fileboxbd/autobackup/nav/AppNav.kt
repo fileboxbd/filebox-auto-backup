@@ -45,14 +45,14 @@ private val tabs = listOf(
     Tab("papers", "কাগজ", FbIcons.Papers),
 )
 
+/** A tab always opens its own first page; home always goes back to home (owner, 30 Dec). */
 private fun NavHostController.tab(route: String) = navigate(route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
+    popUpTo(graph.findStartDestination().id)
     launchSingleTop = true
-    restoreState = true
 }
 
 @Composable
-fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
+fun AppNav() {
     val nav = rememberNavController()
     val c = LocalFileBoxColors.current
     val entry by nav.currentBackStackEntryAsState()
@@ -80,7 +80,7 @@ fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
             composable("home") {
                 HomeScreen(
                     onTelegramTest = { nav.navigate("tgtest") },
@@ -88,11 +88,12 @@ fun AppNav(start: String = "home", onSetupDone: () -> Unit = {}) {
                     onProof = { nav.navigate("proof") },
                     onFreeSpace = { nav.navigate("freespace") },
                     onTransfers = { nav.navigate("transfers") },
-                    onFiles = { src -> if (src == null) nav.tab("files") else nav.navigate("files?src=$src") { launchSingleTop = true } },
+                    onFiles = { src -> if (src == null) nav.tab("files") else nav.navigate("files?src=$src") { popUpTo("home"); launchSingleTop = true } },
+                    onNewPhone = { nav.navigate("newphone") },
                 )
             }
             composable("newphone") {
-                NewPhoneScreen(onWhatsApp = { nav.tab("whatsapp") }, onPapers = { nav.tab("papers") }, onNext = onSetupDone)
+                NewPhoneScreen(onWhatsApp = { nav.tab("whatsapp") }, onPapers = { nav.tab("papers") }, onNext = { nav.tab("home") })
             }
             composable("tgtest") { TgTestScreen() }
             composable("settings") {

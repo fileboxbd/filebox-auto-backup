@@ -1,5 +1,7 @@
 package shop.fileboxbd.autobackup.nav
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,12 +20,9 @@ import shop.fileboxbd.autobackup.core.crypto.PinStore
 import shop.fileboxbd.autobackup.core.kv.KeyValueStore
 import shop.fileboxbd.autobackup.core.ui.BiometricButton
 import shop.fileboxbd.autobackup.core.ui.FbScreen
-import shop.fileboxbd.autobackup.core.ui.Muted
 import shop.fileboxbd.autobackup.core.ui.PinPad
 import shop.fileboxbd.autobackup.data.db.FileDao
-import shop.fileboxbd.autobackup.data.index.RemoteFileDao
 import shop.fileboxbd.autobackup.feature.login.LoginScreen
-import shop.fileboxbd.autobackup.feature.newphone.NewPhoneScreen
 import shop.fileboxbd.autobackup.feature.onboarding.FolderPickScreen
 import shop.fileboxbd.autobackup.feature.onboarding.KEY_ONBOARDED
 import shop.fileboxbd.autobackup.feature.onboarding.WhatsAppSetupScreen
@@ -31,7 +30,7 @@ import shop.fileboxbd.autobackup.telegram.AuthRepo
 import shop.fileboxbd.autobackup.telegram.IndexSync
 import javax.inject.Inject
 
-enum class Setup { CHECKING, NEW_PHONE, FOLDERS, WHATSAPP, DONE }
+enum class Setup { CHECKING, FOLDERS, WHATSAPP, DONE }
 
 @HiltViewModel
 class RootViewModel @Inject constructor(
@@ -39,15 +38,14 @@ class RootViewModel @Inject constructor(
     private val kv: KeyValueStore,
     private val pins: PinStore,
     private val sync: IndexSync,
-    private val remoteFiles: RemoteFileDao,
     private val files: FileDao,
+    private val scheduler: shop.fileboxbd.autobackup.engine.Scheduler,
 ) : ViewModel() {
     val state: StateFlow<TdApi.AuthorizationState?> = auth.state
     var setup by mutableStateOf(Setup.CHECKING); private set
     var appLockOn by mutableStateOf(false); private set
     var lockError by mutableStateOf<String?>(null); private set
     var biometric by mutableStateOf(false); private set
-    var found by mutableStateOf(0); private set
     private var checked = false
 
     init {
@@ -58,20 +56,18 @@ class RootViewModel @Inject constructor(
         }
     }
 
-    /** After login: an earlier backup in the group means a new phone (section 10, the path). */
+    /**
+     * After login straight to the app (owner, 30 Dec): the search for an earlier backup runs
+     * in the background and home shows a small line while it does.
+     */
     fun afterLogin() {
         if (checked) return
         checked = true
         viewModelScope.launch {
-            if (kv.getLong(KEY_ONBOARDED) == 1L) {
-                setup = Setup.DONE
-                // A reinstall keeps nothing local: bring the list back quietly.
-                if (files.count() == 0) runCatching { sync.sync() }
-                return@launch
-            }
-            runCatching { sync.sync { found = it } }
-            val others = remoteFiles.count() > 0
-            setup = if (others) Setup.NEW_PHONE else Setup.FOLDERS
+            val used = kv.getLong(KEY_ONBOARDED) == 1L || scheduler.isOn() || files.count() > 0
+            if (used) kv.putLong(KEY_ONBOARDED, 1)
+            setup = if (used) Setup.DONE else Setup.FOLDERS
+            if (files.count() == 0 || sync.lastSync() == null) launch { runCatching { sync.sync() } }
         }
     }
 
@@ -92,7 +88,7 @@ class RootViewModel @Inject constructor(
     }
 }
 
-/** Login, then folders, then WhatsApp, then home. With an earlier backup: login, then new phone. */
+/** Login, then folders, then WhatsApp, then home. An earlier backup is offered from home. */
 @Composable
 fun AppRoot(vm: RootViewModel = hiltViewModel()) {
     val s by vm.state.collectAsState()
@@ -111,10 +107,9 @@ fun AppRoot(vm: RootViewModel = hiltViewModel()) {
     }
     LaunchedEffect(Unit) { vm.afterLogin() }
     when (vm.setup) {
-        Setup.CHECKING -> FbScreen("আগের ব্যাকআপ খোঁজা হচ্ছে") {
-            Muted(if (vm.found > 0) "Telegram-এ ${shop.fileboxbd.autobackup.core.format.BanglaFormat.count(vm.found.toLong())} বার্তা দেখা হয়েছে…" else "আপনার Telegram-এ আগের কোনো ব্যাকআপ আছে কি না দেখা হচ্ছে…")
-        }
-        Setup.NEW_PHONE -> AppNav(start = "newphone", onSetupDone = { vm.next(Setup.FOLDERS) })
+        Setup.CHECKING -> androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxSize().background(shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors.current.background),
+        )
         Setup.FOLDERS -> FolderPickScreen(onNext = { vm.next(Setup.WHATSAPP) })
         Setup.WHATSAPP -> WhatsAppSetupScreen(onDone = { vm.next(Setup.DONE) }, onBack = { vm.next(Setup.FOLDERS) })
         Setup.DONE -> AppNav()

@@ -53,7 +53,7 @@ interface FileDao {
     @Query(
         "SELECT COUNT(*) AS files, COALESCE(SUM(local_file.size), 0) AS bytes FROM local_file " +
             "JOIN source_folder ON source_folder.id = local_file.folder_id " +
-            "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0 AND local_file.state != 'VERIFIED'",
+            "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0 AND local_file.state NOT IN ('VERIFIED', 'SKIPPED')",
     )
     fun watchPending(): Flow<Totals>
 
@@ -93,6 +93,9 @@ interface FileDao {
     @Query("SELECT * FROM local_file WHERE sha256 = :sha LIMIT 1")
     suspend fun bySha(sha: String): LocalFile?
 
+    @Query("SELECT * FROM local_file WHERE sha256 = :sha")
+    suspend fun allBySha(sha: String): List<LocalFile>
+
     @Query("SELECT * FROM local_file WHERE sha256 IS NULL AND deleted_locally = 0")
     suspend fun unhashed(): List<LocalFile>
 
@@ -103,7 +106,7 @@ interface FileDao {
     @Query(
         "SELECT local_file.* FROM local_file JOIN source_folder ON source_folder.id = local_file.folder_id " +
             "WHERE local_file.state = 'VERIFIED' AND local_file.deleted_locally = 0 AND source_folder.kind != 'wa_chat' " +
-            "AND local_file.mtime < :before ORDER BY local_file.size DESC LIMIT 500",
+            "AND local_file.mtime < :before ORDER BY local_file.size DESC LIMIT 3000",
     )
     suspend fun freeable(before: Long): List<LocalFile>
 
@@ -132,6 +135,9 @@ interface RemoteDao {
 
     @Query("DELETE FROM remote_copy WHERE file_id = :fileId")
     suspend fun forgetFile(fileId: Long)
+
+    @Query("DELETE FROM remote_copy WHERE sha256 = :sha AND target = 'tg_main'")
+    suspend fun forgetMainSha(sha: String)
 
     @Query("SELECT COUNT(DISTINCT file_id) FROM remote_copy WHERE target = :target")
     fun watchCount(target: String): Flow<Int>

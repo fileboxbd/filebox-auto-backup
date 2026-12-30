@@ -31,10 +31,18 @@ class IndexSync @Inject constructor(
     private val kv: KeyValueStore,
 ) {
     private val lock = Mutex()
+    private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** True while the group is being read, for the small line on home. */
+    val running: kotlinx.coroutines.flow.StateFlow<Boolean> = _running
 
     suspend fun lastSync(): Long? = kv.getLong(KEY_LAST)
 
     suspend fun sync(onCount: (Int) -> Unit = {}): SyncResult = lock.withLock {
+        _running.value = true
+        try { doSync(onCount) } finally { _running.value = false }
+    }
+
+    private suspend fun doSync(onCount: (Int) -> Unit): SyncResult =
         withContext(Dispatchers.IO) {
             val chatId = groups.ensureGroup().chatId
             val items = index.scan(chatId, onCount)
@@ -50,7 +58,6 @@ class IndexSync @Inject constructor(
             kv.putLong(KEY_LAST, now)
             SyncResult(items.size, n, re)
         }
-    }
 
     /** Called right after an upload so the files screen sees it without a full scan. */
     suspend fun record(cap: Caption, chatId: Long, messageIds: List<Long>) {
