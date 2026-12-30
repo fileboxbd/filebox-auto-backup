@@ -29,7 +29,7 @@ class BackupDeleter @Inject constructor(
         for ((chatId, group) in items.groupBy { it.chatId }) {
             val ids = group.flatMap { it.ids() }.distinct()
             for (chunk in ids.chunked(100)) {
-                runCatching { td.send(TdApi.DeleteMessages(chatId, chunk.toLongArray(), true)) }.getOrElse { continue }
+                if (runCatching { td.send(TdApi.DeleteMessages(chatId, chunk.toLongArray(), true)) }.isFailure) continue
             }
             for (r in group) {
                 remoteFiles.deleteById(r.id)
