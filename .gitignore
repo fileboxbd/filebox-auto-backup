@@ -6,3 +6,8 @@ local.properties
 .idea/
 *.iml
 app/tdlib-prebuilt/
+seed/
+shots/
+wa.apk
+wa0.apk
+t.jks

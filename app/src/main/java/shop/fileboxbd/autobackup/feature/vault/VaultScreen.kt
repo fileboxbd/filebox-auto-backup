@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
+import shop.fileboxbd.autobackup.BuildConfig
 import shop.fileboxbd.autobackup.core.crypto.LockState
 import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.core.theme.*
@@ -50,7 +51,7 @@ import java.time.ZoneId
 fun VaultScreen(onBack: () -> Unit, vm: VaultViewModel = hiltViewModel()) {
     val act = activity()
     DisposableEffect(act) {
-        act?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (!(BuildConfig.DEBUG && BuildConfig.FAKE_TELEGRAM)) act?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) // the test run needs its pictures
         onDispose {
             act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             LockState.lockPapers()
