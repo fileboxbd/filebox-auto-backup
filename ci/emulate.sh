@@ -4,6 +4,7 @@ set -x
 P=shop.fileboxbd.backup; OUT=$PWD/shots; mkdir -p $OUT
 grant() { adb shell appops set --uid $P MANAGE_EXTERNAL_STORAGE allow; adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb shell dumpsys deviceidle whitelist +$P; }
 adb wait-for-device; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell settings put global hide_error_dialogs 1 # the emulator's own launcher is slow at first
 adb shell getprop ro.product.cpu.abilist
 # The shared storage comes up a little after the phone itself.
 for i in $(seq 1 60); do adb shell "mkdir -p /sdcard/DCIM && touch /sdcard/DCIM/.t && rm /sdcard/DCIM/.t" && break; sleep 3; done

@@ -36,7 +36,8 @@ class Hands(private val name: String) {
     }
 
     private fun sel(t: String): List<BySelector> = listOf(By.text(t), By.desc(t), By.textStartsWith(t), By.textContains(t), By.descContains(t))
-    fun find(t: String): UiObject2? = sel(t).firstNotNullOfOrNull { d.findObject(it) }
+    fun find(t: String): UiObject2? { d.findObject(By.text("Wait"))?.click(); return look(t) }
+    private fun look(t: String): UiObject2? = sel(t).firstNotNullOfOrNull { d.findObject(it) }
 
     fun see(t: String, seconds: Int = 15): Boolean {
         val end = System.currentTimeMillis() + seconds * 1000L
