@@ -64,7 +64,7 @@ class Library @Inject constructor(
     /** While files go up the table changes all the time; once a second is plenty for the eye. */
     private fun <T> Flow<T>.calm(): Flow<T> = conflate().onEach { delay(900) }
 
-    val remote = dao.watchAll().map { l -> l.map { it.toItem() } }.calm().flowOn(Dispatchers.Default)
+    val remote = dao.watchAll().map { l -> l.distinctBy { it.sha256 + it.path }.map { it.toItem() } }.calm().flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val waiting = local.watchWaiting(3000).map { l ->

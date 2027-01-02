@@ -87,6 +87,7 @@ fun DarkHead(title: String, sub: String, onBack: () -> Unit, right: @Composable 
 
 @Composable
 fun ViewerScreen(onBack: () -> Unit, vm: ViewerViewModel = hiltViewModel()) {
+    shop.fileboxbd.autobackup.core.theme.NightPages.Here()
     val shelf = vm.shelf
     if (vm.list.isEmpty()) { LaunchedEffect(Unit) { onBack() }; return }
     val pager = rememberPagerState(vm.start) { vm.list.size }

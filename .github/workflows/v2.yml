@@ -71,7 +71,7 @@ jobs:
           python3 ci/seed.py seed; find seed -type f | wc -l; du -sh seed
           # An empty app with WhatsApp's package name, so that uninstalling and installing can be tried here.
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.whatsapp" android:versionCode="1" android:versionName="1"><application android:label="empty test app" android:hasCode="false"/></manifest>' > AndroidManifest.xml
+          printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.whatsapp" android:versionCode="1" android:versionName="1"><application android:label="empty test app" android:hasCode="false"><activity android:name="none.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > AndroidManifest.xml
           "$BT/aapt2" link -o wa0.apk --manifest AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-36/android.jar" --min-sdk-version 26 --target-sdk-version 34
           "$BT/zipalign" -f 4 wa0.apk wa.apk
           keytool -genkeypair -keystore t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -validity 30 -dname CN=test 2>/dev/null

@@ -135,6 +135,7 @@ private fun clock(ms: Long): String {
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(onBack: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
+    shop.fileboxbd.autobackup.core.theme.NightPages.Here()
     if (vm.list.isEmpty()) { LaunchedEffect(Unit) { onBack() }; return }
     val i = vm.list[vm.at]
     val view = LocalView.current

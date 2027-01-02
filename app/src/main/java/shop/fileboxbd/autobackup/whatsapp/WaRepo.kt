@@ -252,12 +252,22 @@ class WaRepo @Inject constructor(
             val dev = deviceId()
             val reg = readMap("media.json")
             val todo = WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
+            list.ensureKnown()
             repairMediaList(reg, chatId, dev)
             for ((i, f) in todo.withIndex()) {
                 if (System.currentTimeMillis() > deadline || shop.fileboxbd.autobackup.engine.Progress.paused.value) break
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue
+                // Sent before, from an earlier phone or another folder: only noted, not sent again.
+                val sha = runCatching { shop.fileboxbd.autobackup.scan.Hasher.sha256(file) }.getOrNull() ?: continue
+                val there = list.messagesOf(sha)
+                if (there != null) {
+                    list.recordIfMissing(shop.fileboxbd.autobackup.core.caption.Caption("wa_media", dev, "${app.pkg}/${f.rel}", file.length(), file.lastModified() / 1000, sha, 1, there.size), chatId, there)
+                    reg.put(mediaKey(app, f), JSONObject().put("h", sha).put("m", JSONArray(there)))
+                    writeMap("media.json", reg)
+                    continue
+                }
                 if (!allow(file.length())) continue // over today's mobile data limit
                 // One bad file must not stop the ones after it; it stays in the list for next time.
                 val r = try { uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId) { p ->

@@ -129,16 +129,16 @@ interface RemoteFileDao {
     @Query("SELECT * FROM remote_file WHERE star = 1 OR folder_id IS NOT NULL OR trashed_at > 0")
     suspend fun marked(): List<RemoteFile>
 
-    @Query("UPDATE remote_file SET star = :on WHERE id IN (:ids)")
+    @Query("UPDATE remote_file SET star = :on WHERE (sha256 || '|' || path) IN (SELECT sha256 || '|' || path FROM remote_file WHERE id IN (:ids))")
     suspend fun setStar(ids: List<Long>, on: Boolean)
 
-    @Query("UPDATE remote_file SET folder_id = :folder WHERE id IN (:ids)")
+    @Query("UPDATE remote_file SET folder_id = :folder WHERE (sha256 || '|' || path) IN (SELECT sha256 || '|' || path FROM remote_file WHERE id IN (:ids))")
     suspend fun setFolder(ids: List<Long>, folder: String?)
 
     @Query("UPDATE remote_file SET folder_id = NULL WHERE folder_id = :folder")
     suspend fun emptyFolder(folder: String)
 
-    @Query("UPDATE remote_file SET trashed_at = :at WHERE id IN (:ids)")
+    @Query("UPDATE remote_file SET trashed_at = :at WHERE (sha256 || '|' || path) IN (SELECT sha256 || '|' || path FROM remote_file WHERE id IN (:ids))")
     suspend fun setTrashed(ids: List<Long>, at: Long)
 
     @Query("UPDATE remote_file SET star = :star, folder_id = :folder, trashed_at = :trashed WHERE sha256 = :sha AND path = :path")

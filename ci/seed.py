@@ -31,7 +31,7 @@ put('DCIM/Camera/IMG_turned.jpg', photo(99, exif=e), 0.01)
 put('DCIM/Camera/VID_0001.mp4', video((0, 12)), 0.05); put('DCIM/Camera/VID_0002.mp4', video((120, 25)), 2); put('DCIM/Camera/VID_old.mp4', video((200, 30)), 200)
 put('Movies/Family/eid.mp4', video((60, 8)), 400)
 for i in range(6): put(f'Pictures/Screenshots/Screenshot_{i}.png', photo(200 + i, 720, 1600), 3 if i < 2 else 120 + i)
-put('Pictures/copy_of_2400.jpg', photo(0), 1)           # same bytes twice
+put('Pictures/copy_of_2400.jpg', open(os.path.join(root, 'DCIM/Camera/IMG_2400.jpg'), 'rb').read(), 1)           # same bytes twice
 put('MyOddFolder/deep/inside/photo.webp', photo(300), 8) # not in the usual places
 put('Recordings/class.wav', b'RIFF' + os.urandom(400_000), 6)
 put('Download/বিদ্যুৎ বিল ডিসেম্বর.pdf', pdf('a'), 0.2); put('Documents/dolil.pdf', pdf('b'), 40)

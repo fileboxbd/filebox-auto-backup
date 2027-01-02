@@ -7,6 +7,8 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,15 @@ val FileBoxShapes = Shapes(
     medium = RoundedCornerShape(20.dp), // cards
     large = RoundedCornerShape(24.dp),
 )
+
+/** Pages that are dark whatever the theme is (photo, player, PIN) say so while they are open. */
+object NightPages {
+    private var open by androidx.compose.runtime.mutableIntStateOf(0)
+    val on: Boolean get() = open > 0
+
+    @Composable
+    fun Here() = androidx.compose.runtime.DisposableEffect(Unit) { open++; onDispose { open-- } }
+}
 
 /** Own theme, no dynamic colour. Follows the phone's dark mode setting. */
 @Composable

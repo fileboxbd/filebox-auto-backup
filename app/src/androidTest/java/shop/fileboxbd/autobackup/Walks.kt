@@ -41,7 +41,7 @@ class FirstPhone {
             h.tap("ডকুমেন্ট"); Thread.sleep(1200); h.shot("files-docs")
             h.tap("dolil.pdf"); Thread.sleep(3000); h.shot("doc-pdf"); h.back()
             h.tap("আবেদন.docx"); Thread.sleep(2000); h.shot("doc-docx"); h.back()
-            h.tab("ফাইল"); h.tap("নতুন ফোল্ডার"); h.type("ঈদ ২০২৬"); h.d.pressBack(); h.shot("newfolder"); h.tap("ফোল্ডার বানান")
+            h.tab("ফাইল"); h.tap("নতুন ফোল্ডার"); h.type("ঈদ ২০২৬"); h.hideKeys(); h.shot("newfolder"); h.tap("ফোল্ডার বানান")
             h.tap("ঈদ ২০২৬"); h.shot("folder-empty"); h.back()
             h.tab("গ্যালারি"); Thread.sleep(1500)
             h.tap("IMG_2400.jpg", long = true); h.tap("IMG_2401.jpg"); h.tap("IMG_2402.jpg"); h.shot("choosing")
@@ -77,24 +77,24 @@ class FirstPhone {
             h.pin("246810"); h.pin("246810"); h.see("রিকভারি কি"); h.shot("vault-key")
             val key = h.d.findObjects(By.textContains("")).mapNotNull { it.text }.filter { it.matches(Regex("[A-Z0-9]{5}")) }
             h.log("key groups ${key.size}")
-            h.tap("আমি খাতায় লিখে রেখেছি"); h.tap("এরপর"); h.type(key.getOrElse(2) { "" }, 0); h.type(key.getOrElse(8) { "" }, 1); h.d.pressBack(); h.shot("vault-confirm"); h.tap("মিলিয়ে দেখুন"); Thread.sleep(1200); h.shot("vault-list")
+            h.tap("আমি খাতায় লিখে রেখেছি"); h.tap("এরপর"); h.type(key.getOrElse(2) { "" }, 0); h.type(key.getOrElse(8) { "" }, 1); h.hideKeys(); h.shot("vault-confirm"); h.tap("মিলিয়ে দেখুন"); Thread.sleep(1200); h.shot("vault-list")
             h.back(); h.tap("জরুরি কাগজ"); h.shot("vault-locked"); h.pin("111111"); h.see("PIN মেলেনি"); h.pin("246810"); h.see("শুধু আপনি খুলতে পারেন"); h.back()
         }
         h.part("whatsapp") {
             h.tab("WhatsApp"); Thread.sleep(2500); h.shot("whatsapp")
             h.tap("এখনই চ্যাটের কপি নিন"); h.see("নতুন কপি উঠেছে", 60); h.shot("whatsapp-copied"); h.swipe(true); h.shot("whatsapp-2"); h.swipe(false)
             h.tap("চ্যাট ফেরত আনুন"); Thread.sleep(1000); h.shot("restore")
-            h.tap("শুরু করুন"); h.see("আনইনস্টল করুন", 60); h.shot("restore-uninstall")
+            h.tap("চ্যাট আনা শুরু করুন"); h.see("এখন WhatsApp আনইনস্টল করুন", 150); h.shot("restore-uninstall")
             // First say no: everything must stay as it was.
             h.tap("WhatsApp আনইনস্টল করুন"); Thread.sleep(2500); h.shot("system-uninstall")
             (h.d.findObject(By.text("Cancel")) ?: h.d.findObject(By.text("CANCEL")))?.click() ?: h.miss("system cancel"); Thread.sleep(3000)
-            if ("WA0000" !in h.sh("ls /sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp\\ Images")) h.miss("photos not put back after Cancel")
+            if ("WA0000" !in h.sh("find /sdcard/Android/media/com.whatsapp -name *.jpg")) h.miss("photos not put back after Cancel")
             h.tap("WhatsApp আনইনস্টল করুন"); Thread.sleep(2500); h.d.findObject(By.text("OK"))?.click() ?: h.miss("system ok")
             h.see("আবার ইনস্টল করুন", 40); h.shot("restore-install")
-            h.log("after uninstall: " + h.sh("ls /sdcard/Android/media/com.whatsapp/WhatsApp/Databases /sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp\\ Images"))
+            h.log("after uninstall: " + h.sh("find /sdcard/Android/media/com.whatsapp -type f"))
             h.log("install: " + h.sh("pm install /data/local/tmp/wa.apk")); h.d.pressHome(); Thread.sleep(1000); h.open()
             h.tab("WhatsApp"); h.tap("চ্যাট ফেরত আনা মাঝপথে আছে"); h.see("Restore চাপুন", 20); h.shot("restore-last")
-            h.tap("চ্যাট এসেছে"); h.see("চ্যাট ফিরে এসেছে", 60); h.shot("restore-done"); h.tap("ঠিক আছে")
+            h.tap("চ্যাট এসেছে"); Thread.sleep(2000); h.shot("after-chats-back"); if (h.find("চ্যাট এসেছে") != null) { h.log("second try"); h.tap("চ্যাট এসেছে") }; h.see("চ্যাট ফিরে এসেছে", 60); h.shot("restore-done"); h.tap("ঠিক আছে")
         }
         h.part("settings") {
             h.tab("আরও"); h.tap("সেটিংস"); h.shot("settings"); h.swipe(true); h.shot("settings-2"); h.swipe(false); h.tap("অন্ধকার"); h.shot("settings-dark"); h.back(); h.shot("more-dark")

@@ -49,7 +49,7 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = hiltViewModel()) {
     val c = LocalFileBoxColors.current
     val items by vm.items.collectAsState()
     var ask by remember { mutableStateOf(false) }
-    val l = items
+    val l = remember(items) { items?.distinctBy { it.sha256 + it.path } }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -78,5 +78,5 @@ fun BinScreen(onBack: () -> Unit, vm: BinViewModel = hiltViewModel()) {
             Btn(if (vm.busy) "খালি হচ্ছে" else "এখনই বিন খালি করুন", Kind.ROSE, icon = FbIcons.Trash, small = true, enabled = !vm.busy) { ask = true }
         }
     }
-    if (ask && l != null) Ask("${nf(l.size)}টা ফাইল একেবারে মুছবেন?", "Telegram থেকেও চলে যাবে, আর ফেরত আনা যাবে না। ফোনে থাকা ফাইল যেমন আছে তেমনই থাকবে।", "একেবারে মুছুন", onNo = { ask = false }) { ask = false; vm.empty(l) }
+    if (ask && l != null) Ask("${nf(l.size)}টা ফাইল একেবারে মুছবেন?", "Telegram থেকেও চলে যাবে, আর ফেরত আনা যাবে না। ফোনে থাকা ফাইল যেমন আছে তেমনই থাকবে।", "একেবারে মুছুন", onNo = { ask = false }) { ask = false; vm.empty(items.orEmpty()) }
 }

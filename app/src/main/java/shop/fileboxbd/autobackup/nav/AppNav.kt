@@ -30,6 +30,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import shop.fileboxbd.autobackup.core.crypto.LockState
 import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
+import shop.fileboxbd.autobackup.core.theme.NightPages
+import shop.fileboxbd.autobackup.core.ui.activity
+import androidx.compose.runtime.LaunchedEffect
 import shop.fileboxbd.autobackup.core.ui.Bold
 import shop.fileboxbd.autobackup.core.ui.FbIcons
 import shop.fileboxbd.autobackup.core.ui.Semi
@@ -95,7 +98,10 @@ fun AppNav() {
         }
     }
     val back: () -> Unit = { nav.popBackStack() }
-    Column(Modifier.fillMaxSize().background(if (current == "viewer" || current == "player" || current == "vault") Color(0xFF101114) else c.background)) {
+    val act = activity()
+    val darkBar = NightPages.on || c.dark
+    LaunchedEffect(act, darkBar) { act?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).run { isAppearanceLightStatusBars = !darkBar; isAppearanceLightNavigationBars = !darkBar } } }
+    Column(Modifier.fillMaxSize().background(if (NightPages.on) Color(0xFF101114) else c.background)) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().then(if (current in bare) Modifier.navigationBarsPadding() else Modifier).imePadding()) {
             NavHost(nav, startDestination = "home") {
                 composable("home") { HomeScreen(go) }

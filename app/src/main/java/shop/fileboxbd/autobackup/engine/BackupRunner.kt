@@ -74,6 +74,13 @@ class BackupRunner @Inject constructor(
         if (metered && !mobileOn) return@withContext RunOutcome.WAIT_WIFI
 
         val chatId = groups.ensureGroup().chatId
+        try {
+            index.ensureKnown()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return@withContext RunOutcome.CONNECTING // the list did not come through; try again soon
+        }
         val dev = kv.getString("device_id") ?: java.util.UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
         val byId = folders.all().associateBy { it.id }
         val storage = Environment.getExternalStorageDirectory()

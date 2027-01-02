@@ -86,6 +86,7 @@ class NewPhoneViewModel @Inject constructor(
         restore.choose(g, d)
         kv.putLong(Scheduler.KEY_RESTORE_MOBILE, if (mobile) 1 else 0)
         scheduler.restoreAll(urgentFirst)
+        kv.putLong("newphone_offer_seen", 1)
         started = true
     }.let { }
 }

@@ -72,6 +72,12 @@ class IndexSync @Inject constructor(
         remoteFiles.atPath(sha, path)?.takeIf { it.folderId == null }?.let { remoteFiles.setFolder(listOf(it.id), folder) }
     }
 
+    /** On a new phone the list must be known before anything is sent, or everything would go up twice. */
+    suspend fun ensureKnown() { if (lastSync() == null) lock.withLock { if (lastSync() == null) { _running.value = true; try { doSync {} } finally { _running.value = false } } } }
+
+    /** Message ids of this content if all of it is already in the group. */
+    suspend fun messagesOf(sha: String): List<Long>? = remoteFiles.bySha(sha)?.takeIf { it.complete }?.ids()
+
     /** Called right after an upload so the files screen sees it without a full scan. */
     suspend fun record(cap: Caption, chatId: Long, messageIds: List<Long>) {
         upsert(cap.copy(part = 1), chatId, messageIds, System.currentTimeMillis())

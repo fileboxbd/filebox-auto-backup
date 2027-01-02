@@ -222,6 +222,7 @@ class RestoreViewModel @Inject constructor(
     }
 
     private suspend fun to(step: RestoreStep) {
+        android.util.Log.i("FileBoxRestore", "${state?.step} -> $step")
         state = state?.let { machine.moveTo(it, step) }
     }
 

@@ -48,7 +48,9 @@ class Hands(private val name: String) {
 
     fun swipe(up: Boolean) { val w = d.displayWidth; val h = d.displayHeight; if (up) d.swipe(w / 2, h * 7 / 10, w / 2, h * 3 / 10, 25) else d.swipe(w / 2, h * 3 / 10, w / 2, h * 7 / 10, 25); Thread.sleep(500) }
 
-    fun tap(t: String, seconds: Int = 6, long: Boolean = false): Boolean {
+    fun tap(t: String, seconds: Int = 6, long: Boolean = false): Boolean = try { tapOnce(t, seconds, long) } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(800); tapOnce(t, seconds, long) }
+
+    private fun tapOnce(t: String, seconds: Int, long: Boolean): Boolean {
         val end = System.currentTimeMillis() + seconds * 1000L
         var o = find(t)
         while (o == null && System.currentTimeMillis() < end) { Thread.sleep(300); o = find(t) }
@@ -77,9 +79,11 @@ class Hands(private val name: String) {
         Thread.sleep(400)
     }
 
+    /** Puts the keyboard away, if there is one. */
+    fun hideKeys() { if ("mInputShown=true" in sh("dumpsys input_method")) { d.pressBack(); Thread.sleep(600) } }
     fun back() { d.pressBack(); Thread.sleep(700) }
     fun sh(c: String): String = d.executeShellCommand(c)
-    fun pin(p: String) { p.forEach { x -> d.findObject(By.desc("$x"))?.click() ?: miss("key $x"); Thread.sleep(150) }; Thread.sleep(1500) }
+    fun pin(p: String) { p.forEach { x -> (d.wait(Until.findObject(By.desc("$x")), 4000))?.click() ?: miss("key $x"); Thread.sleep(150) }; Thread.sleep(1500) }
     fun part(s: String, f: () -> Unit) { log("== $s"); try { f() } catch (e: Throwable) { if (wrong.size > 30) throw e; miss("$s: $e"); Log.e("FileBoxTest", s, e) } }
 
     fun login() {

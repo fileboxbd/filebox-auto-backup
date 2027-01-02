@@ -16,7 +16,7 @@ adb shell "am broadcast -a android.intent.action.MEDIA_MOUNTED -d file:///sdcard
 adb push wa.apk /data/local/tmp/wa.apk; adb install -r wa.apk
 adb install -r -g $(ls app/build/outputs/apk/debug/*universal*.apk); adb install -r $(ls app/build/outputs/apk/androidTest/debug/*.apk)
 grant
-run() { adb logcat -c; timeout $2 adb shell am instrument -w -e class shop.fileboxbd.autobackup.$1 $P.test/androidx.test.runner.AndroidJUnitRunner | tee $OUT/$1.txt; adb logcat -d -b crash > $OUT/$1-crash.txt; adb logcat -d | grep -E "AndroidRuntime|FileBoxTest|WM-Worker" | tail -400 > $OUT/$1-log.txt; adb pull /sdcard/Android/data/$P/files/shots $OUT/ ; }
+run() { adb logcat -c; timeout $2 adb shell am instrument -w -e class shop.fileboxbd.autobackup.$1 $P.test/androidx.test.runner.AndroidJUnitRunner | tee $OUT/$1.txt; adb logcat -d -b crash > $OUT/$1-crash.txt; adb logcat -d | grep -E "AndroidRuntime|FileBoxTest|FileBoxRestore|WM-Worker.*fileboxbd" | tail -400 > $OUT/$1-log.txt; adb pull /sdcard/Android/data/$P/files/shots $OUT/ ; }
 run FirstPhone 1500
 adb shell ls -la /sdcard/Android/media/com.whatsapp/WhatsApp/Databases "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp\ Images" > $OUT/wa-after.txt
 # A reset phone: app data and the phone's own files are gone, only "Telegram" is left.

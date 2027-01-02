@@ -79,7 +79,9 @@ fun VaultScreen(onBack: () -> Unit, vm: VaultViewModel = hiltViewModel()) {
 private fun Modifier.clickableText(f: () -> Unit) = clickable(onClick = f)
 
 @Composable
-private fun Dark(title: String, sub: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(
+private fun Dark(title: String, sub: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    NightPages.Here()
+    Column(
     Modifier.fillMaxSize().background(Night).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -90,6 +92,7 @@ private fun Dark(title: String, sub: String, onBack: () -> Unit, content: @Compo
         Box(Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(BrandRed), contentAlignment = Alignment.Center) { Icon(FbIcons.Lock, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
         content()
     }
+}
 }
 
 @Composable
