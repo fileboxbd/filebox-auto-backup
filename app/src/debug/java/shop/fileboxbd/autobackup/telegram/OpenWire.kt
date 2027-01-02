@@ -98,7 +98,7 @@ private class FakeTelegram(private val config: TdConfig, private val onUpdate: (
             var done = 0L
             while (done < size) {
                 done = minOf(size, done + 2_000_000)
-                Thread.sleep(SLOW)
+                Thread.sleep(File(root, "slow").takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: SLOW)
                 onUpdate(TdApi.UpdateFile(file(n, false, false).apply { remote.uploadedSize = done }))
             }
             onUpdate(TdApi.UpdateMessageSendSucceeded(final, temp.id))
