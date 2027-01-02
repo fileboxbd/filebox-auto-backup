@@ -62,12 +62,14 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "FILEBOX_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "APK_KIND=release" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=filebox" >> "$GITHUB_ENV"
           else
             P=$(openssl rand -hex 16); echo "::add-mask::$P"
             keytool -genkeypair -keystore "$RUNNER_TEMP/trial.jks" -storepass "$P" -keypass "$P" -alias trial -keyalg RSA -keysize 2048 -validity 365 -dname "CN=FileBox trial" 2>/dev/null
             echo "FILEBOX_KEYSTORE_FILE=$RUNNER_TEMP/trial.jks" >> "$GITHUB_ENV"
             echo "TRIAL_PASSWORD=$P" >> "$GITHUB_ENV"
             echo "APK_KIND=TRIAL" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=trial" >> "$GITHUB_ENV"
             echo "::warning::No signing key in the secrets: this APK is only for trying."
           fi
 
@@ -79,8 +81,8 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           FILEBOX_KEYSTORE_PASSWORD: ${{ secrets.FILEBOX_KEYSTORE_PASSWORD || env.TRIAL_PASSWORD }}
-          FILEBOX_KEY_ALIAS: ${{ secrets.FILEBOX_KEY_ALIAS || 'trial' }}
-          FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD || env.TRIAL_PASSWORD }}
+          FILEBOX_KEY_ALIAS: ${{ secrets.FILEBOX_KEY_ALIAS || env.KEY_ALIAS }}
+          FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD || secrets.FILEBOX_KEYSTORE_PASSWORD || env.TRIAL_PASSWORD }}
         run: |
           if [ -z "$TG_API_ID" ]; then echo "::warning::TG_API_ID secret is missing, login will not work in this APK"; fi
           ./gradlew --no-daemon assembleRelease
