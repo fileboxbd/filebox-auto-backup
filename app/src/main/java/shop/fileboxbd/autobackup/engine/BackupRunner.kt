@@ -20,13 +20,15 @@ import shop.fileboxbd.autobackup.telegram.GroupRepo
 import shop.fileboxbd.autobackup.telegram.NoSpaceException
 import shop.fileboxbd.autobackup.telegram.TdClient
 import shop.fileboxbd.autobackup.telegram.TdException
+import shop.fileboxbd.autobackup.telegram.TdReady
 import shop.fileboxbd.autobackup.telegram.Uploader
 import shop.fileboxbd.autobackup.whatsapp.WaDevice
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class RunOutcome { DONE, MORE, WAIT_WIFI, BUDGET_USED, LOGGED_OUT, NO_PERMISSION, FLOOD_WAIT, NO_SPACE }
+/** CONNECTING: Telegram had not opened yet, which is not a logout. */
+enum class RunOutcome { DONE, MORE, CONNECTING, WAIT_WIFI, BUDGET_USED, LOGGED_OUT, NO_PERMISSION, FLOOD_WAIT, NO_SPACE }
 
 /**
  * One slice of backup work. A worker gets about 10 minutes, so this stops at [deadline],
@@ -48,9 +50,10 @@ class BackupRunner @Inject constructor(
 ) {
     suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome = withContext(Dispatchers.IO) {
         if (!device.hasFolderAccess()) return@withContext RunOutcome.NO_PERMISSION
-        if (td.auth.value !is org.drinkless.tdlib.TdApi.AuthorizationStateReady) {
-            td.start()
-            return@withContext RunOutcome.LOGGED_OUT
+        when (td.awaitReady()) {
+            TdReady.READY -> Unit
+            TdReady.LOGGED_OUT -> return@withContext RunOutcome.LOGGED_OUT
+            TdReady.NOT_YET -> return@withContext RunOutcome.CONNECTING
         }
         scanner.ensureDefaults()
         if (scanFirst) scanner.scan()

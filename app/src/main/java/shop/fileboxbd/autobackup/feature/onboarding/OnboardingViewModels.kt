@@ -108,6 +108,17 @@ class FoldersViewModel @Inject constructor(
         }
     }
 
+    fun toggleAll(rows: List<SourceFolder>, on: Boolean) {
+        viewModelScope.launch {
+            rows.forEach { folders.update(it.copy(enabled = on)) }
+            if (rows.any { it.kind == "wa_chat" || it.kind == "wa_media" }) scheduler.setWhatsApp(chat = on, media = on)
+        }
+    }
+
+    fun setWifiOnlyAll(rows: List<SourceFolder>, wifiOnly: Boolean) {
+        viewModelScope.launch { rows.forEach { folders.update(it.copy(rule = if (wifiOnly) "wifi" else "any")) } }
+    }
+
     fun setWifiOnly(f: SourceFolder, wifiOnly: Boolean) {
         viewModelScope.launch { folders.update(f.copy(rule = if (wifiOnly) "wifi" else "any")) }
     }

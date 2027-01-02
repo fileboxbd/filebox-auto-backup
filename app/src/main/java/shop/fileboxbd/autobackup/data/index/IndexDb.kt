@@ -86,6 +86,9 @@ interface RemoteFileDao {
     )
     fun search(q: String, limit: Int): Flow<List<RemoteFile>>
 
+    @Query("SELECT path FROM remote_file WHERE kind IN ('file', 'wa_media')")
+    fun watchPaths(): Flow<List<String>>
+
     @Query("SELECT * FROM remote_file WHERE kind = :kind ORDER BY mtime DESC")
     suspend fun ofKind(kind: String): List<RemoteFile>
 

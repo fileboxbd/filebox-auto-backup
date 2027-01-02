@@ -86,12 +86,18 @@ import shop.fileboxbd.autobackup.whatsapp.WaLayout
 import java.io.File
 import javax.inject.Inject
 
-enum class When(val label: String, val days: Long?) { ANY("যেকোনো সময়", null), WEEK("এই সপ্তাহ", 7), MONTH("৩০ দিন", 30), YEAR("এক বছর", 365) }
-
 sealed interface Fetch {
     data class Running(val p: Float) : Fetch
     data class Done(val file: File) : Fetch
     data object Failed : Fetch
+}
+
+/** A document being opened inside the app. */
+sealed interface DocState {
+    data class Loading(val p: Float) : DocState
+    data class Ready(val file: File) : DocState
+    data object Big : DocState
+    data object Failed : DocState
 }
 
 /** Screen 04: by folder, with the pictures themselves instead of long file names. */
@@ -113,11 +119,11 @@ class FilesViewModel @Inject constructor(
     var query by mutableStateOf("")
         private set
     var source by mutableStateOf<Source?>(null)
-    var period by mutableStateOf(When.ANY)
     var syncing by mutableStateOf(false); private set
     var syncNote by mutableStateOf<String?>(null); private set
     val fetches = mutableStateMapOf<Long, Fetch>()
-    val results = q.debounce(250).flatMapLatest { dao.search(it, 3000) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val docs = mutableStateMapOf<Long, DocState>()
+    val results = q.debounce(250).flatMapLatest { dao.search(it, 20000) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         viewModelScope.launch {
@@ -130,11 +136,24 @@ class FilesViewModel @Inject constructor(
         q.value = s.trim()
     }
 
-    fun filter(list: List<RemoteFile>): List<RemoteFile> {
-        val now = System.currentTimeMillis() / 1000
-        val days = period.days
-        return list.filter { r ->
-            (source == null || sourceOfPath(r.path) == source) && (days == null || r.mtime > now - days * 86400)
+    fun filter(list: List<RemoteFile>): List<RemoteFile> =
+        list.filter { source == null || sourceOfPath(it.path) == source }
+
+    /** From the phone if the same file is still here, otherwise from Telegram into the cache. */
+    fun viewDoc(r: RemoteFile, evenIfBig: Boolean = false) {
+        if (docs[r.id] is DocState.Loading) return
+        viewModelScope.launch {
+            docs[r.id] = DocState.Loading(0f)
+            val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { localOf(r) }
+            docs[r.id] = when {
+                local != null -> DocState.Ready(local)
+                !evenIfBig && r.size > 20L * 1024 * 1024 -> DocState.Big
+                else -> try {
+                    DocState.Ready(fetcher.view(r) { docs[r.id] = DocState.Loading(it) })
+                } catch (e: Exception) {
+                    DocState.Failed
+                }
+            }
         }
     }
 
@@ -218,14 +237,14 @@ private fun isPicture(r: RemoteFile) = mediaTypeOf(r.path).let { it == MediaType
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel()) {
+fun FilesScreen(startSource: String? = null, onChats: () -> Unit = {}, vm: FilesViewModel = hiltViewModel()) {
     val c = LocalFileBoxColors.current
     val ctx = LocalContext.current
     remember(startSource) { if (startSource != null) vm.source = Source.entries.firstOrNull { it.name == startSource }; 0 }
     val all by vm.results.collectAsState()
-    val list = vm.filter(all)
-    val present = remember(all) { all.map { sourceOfPath(it.path) }.toSet() }
-    var shown by remember(vm.source, vm.period, vm.query) { mutableIntStateOf(60) }
+    val list = remember(all, vm.source) { vm.filter(all) }
+    var shown by remember(vm.source, vm.query) { mutableIntStateOf(60) }
+    var shownDocs by remember(vm.source, vm.query) { mutableIntStateOf(60) }
     var open by remember { mutableStateOf<RemoteFile?>(null) }
     var ask by remember { mutableStateOf<List<RemoteFile>?>(null) }
     val selecting = vm.selected.isNotEmpty()
@@ -271,11 +290,14 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
             modifier = Modifier.fillMaxWidth(),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("সব ফোল্ডার", vm.source == null) { vm.source = null }
-            Source.entries.filter { it in present }.forEach { s -> Choice(s.label, vm.source == s) { vm.source = s } }
+            Choice("সব", vm.source == null) { vm.source = null }
+            Source.entries.forEach { s -> Choice(s.label, vm.source == s) { vm.source = s } }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            When.entries.forEach { w -> Choice(w.label, vm.period == w) { vm.period = w } }
+        if (vm.source == Source.WHATSAPP) {
+            FbCard(onClick = onChats) {
+                Body("চ্যাট ব্যাকআপ খুঁজছেন?")
+                Muted("এই পাতায় শুধু WhatsApp-এর ছবি, ভিডিও, ভয়েস আর ফাইল। মেসেজের কপি আলাদা থাকে, দিন ধরে। দেখতে এখানে চাপুন।")
+            }
         }
         vm.syncNote?.let { Note(it, Tone.SAFE) }
         if (list.isEmpty()) {
@@ -284,8 +306,7 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
                 Muted("ব্যাকআপ হওয়া ফাইল এখানে আসে। অন্য ফোনের ব্যাকআপ দেখতে তালিকা হালনাগাদ করুন।")
             }
         }
-        val pics = list.filter(::isPicture)
-        val others = list.filterNot(::isPicture)
+        val (pics, others) = remember(list) { list.partition(::isPicture) }
         if (pics.isNotEmpty()) {
             Muted("${BanglaFormat.count(pics.size.toLong())} ছবি ও ভিডিও। দেখতে চাপুন।")
             pics.take(shown).chunked(3).forEach { row ->
@@ -309,8 +330,8 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
             if (pics.size > shown) QuietButton("আরও দেখান") { shown += 60 }
         }
         if (others.isNotEmpty()) {
-            if (pics.isNotEmpty()) Muted("অন্যান্য ফাইল")
-            others.take(150).forEach { r ->
+            Muted("${BanglaFormat.count(others.size.toLong())} ${if (vm.source == Source.GALLERY) "অডিও" else "ডকুমেন্ট ও ফাইল"}। দেখতে চাপুন।")
+            others.take(shownDocs).forEach { r ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(if (r.id in vm.selected) c.folders[1] else c.card)
@@ -318,18 +339,26 @@ fun FilesScreen(startSource: String? = null, vm: FilesViewModel = hiltViewModel(
                         .heightIn(min = 64.dp).padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ThumbBox("f:${r.id}", r.path, Modifier.size(48.dp)) { null }
+                    ThumbBox("f:${r.id}", r.path, Modifier.size(56.dp)) { vm.thumb(r) }
                     Column(Modifier.weight(1f)) {
                         Body(r.name)
-                        Muted(sourceOfPath(r.path).label + " · " + BanglaFormat.size(r.size) + (if (r.mtime > 0) " · " + BanglaFormat.date(r.mtime * 1000) else ""))
+                        Muted(r.name.substringAfterLast('.', "").uppercase().let { if (it.isEmpty() || it.length > 5) "" else "$it · " } + BanglaFormat.size(r.size) + (if (r.mtime > 0) " · " + BanglaFormat.date(r.mtime * 1000) else ""))
                     }
                 }
             }
+            if (others.size > shownDocs) QuietButton("আরও দেখান") { shownDocs += 60 }
         }
         QuietButton(if (vm.syncing) "হালনাগাদ হচ্ছে…" else "Telegram থেকে তালিকা হালনাগাদ", enabled = !vm.syncing) { vm.refreshIndex() }
         Muted("নামানো ফাইল যায় Download/FileBox Restore ফোল্ডারে।")
     }
-    open?.let { r -> Preview(vm, r, onOpen = { openFile(ctx, it) }, onDelete = { ask = listOf(r); open = null }) { open = null } }
+    val onOpen = { f: File -> if (!openFile(ctx, f)) android.widget.Toast.makeText(ctx, "এই ফাইল খোলার মতো অ্যাপ ফোনে নেই।", android.widget.Toast.LENGTH_LONG).show() }
+    open?.let { r ->
+        if (mediaTypeOf(r.path) == MediaType.DOC) {
+            DocViewer(vm, r, onOpen = onOpen, onDelete = { ask = listOf(r); open = null }) { open = null }
+        } else {
+            Preview(vm, r, onOpen = onOpen, onDelete = { ask = listOf(r); open = null }) { open = null }
+        }
+    }
     ask?.let { items ->
         val onPhone = vm.phoneFiles(items).isNotEmpty()
         DeleteDialog(items.size, onPhone, onBackup = { doDelete(items, false); ask = null }, onBoth = { doDelete(items, true); ask = null }) { ask = null }
@@ -369,7 +398,7 @@ private fun Preview(vm: FilesViewModel, r: RemoteFile, onOpen: (File) -> Unit, o
                 when (f) {
                     is Fetch.Done -> TextButton(onClick = { onOpen(f.file) }) { Text("খুলুন", color = BrandRed) }
                     is Fetch.Running -> TextButton(onClick = {}, enabled = false) { Text("নামছে…") }
-                    else -> TextButton(onClick = { vm.fetch(r) }) { Text("ফোনে নামান", color = BrandRed) }
+                    else -> if (local != null) TextButton(onClick = { onOpen(local) }) { Text("খুলুন", color = BrandRed) } else TextButton(onClick = { vm.fetch(r) }) { Text("ফোনে নামান", color = BrandRed) }
                 }
             }
         }
@@ -407,11 +436,9 @@ private fun SelectedMark() {
     ) { Icon(FbIcons.CheckCircle, contentDescription = "বাছাই করা", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(32.dp)) }
 }
 
-private fun openFile(ctx: android.content.Context, file: File) {
+private fun openFile(ctx: android.content.Context, file: File): Boolean = runCatching {
     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
     val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     LockState.expectReturn()
-    runCatching {
-        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-    }
-}
+}.isSuccess

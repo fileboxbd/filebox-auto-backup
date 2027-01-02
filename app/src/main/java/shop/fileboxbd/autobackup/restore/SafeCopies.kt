@@ -280,6 +280,31 @@ class FileFetch @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val downloader: Downloader,
 ) {
+    /** A copy only for looking at, in the app's own cache; nothing is added to the phone's folders. */
+    suspend fun view(r: RemoteFile, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+        val root = File(ctx.cacheDir, "doc-view")
+        val out = File(root, r.sha256.take(16) + "/" + r.name)
+        if (out.isFile && out.length() == r.size) return@withContext out
+        if (root.walkTopDown().filter { it.isFile }.sumOf { it.length() } > VIEW_CACHE) root.deleteRecursively()
+        val res = try {
+            downloader.download(r.chatId, r.ids(), out) { p ->
+                if (p is TransferProgress.Receiving && p.total > 0) onProgress(((p.part - 1) + p.done.toFloat() / p.total) / p.parts)
+            }
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
+        if (res.sha256 != r.sha256) {
+            out.delete()
+            error("mismatch")
+        }
+        out
+    }
+
+    private companion object {
+        const val VIEW_CACHE = 200L * 1024 * 1024
+    }
+
     suspend fun fetch(r: RemoteFile, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "FileBox Restore").apply { mkdirs() }
         var out = File(dir, r.name)

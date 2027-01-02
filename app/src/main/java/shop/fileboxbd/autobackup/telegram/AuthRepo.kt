@@ -14,6 +14,8 @@ class AuthRepo @Inject constructor(private val td: TdClient) {
         td.start()
     }
 
+    fun startOver() = td.startOver()
+
     suspend fun sendPhone(phone: String) {
         td.send(TdApi.SetAuthenticationPhoneNumber(phone, null))
     }

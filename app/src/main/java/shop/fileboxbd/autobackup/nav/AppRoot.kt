@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,7 @@ import shop.fileboxbd.autobackup.feature.onboarding.KEY_ONBOARDED
 import shop.fileboxbd.autobackup.feature.onboarding.WhatsAppSetupScreen
 import shop.fileboxbd.autobackup.telegram.AuthRepo
 import shop.fileboxbd.autobackup.telegram.IndexSync
+import shop.fileboxbd.autobackup.telegram.needsLogin
 import javax.inject.Inject
 
 enum class Setup { CHECKING, FOLDERS, WHATSAPP, DONE }
@@ -42,6 +44,7 @@ class RootViewModel @Inject constructor(
     private val scheduler: shop.fileboxbd.autobackup.engine.Scheduler,
 ) : ViewModel() {
     val state: StateFlow<TdApi.AuthorizationState?> = auth.state
+    val setupError: StateFlow<String?> = auth.setupError
     var setup by mutableStateOf(Setup.CHECKING); private set
     var appLockOn by mutableStateOf(false); private set
     var lockError by mutableStateOf<String?>(null); private set
@@ -88,13 +91,28 @@ class RootViewModel @Inject constructor(
     }
 }
 
+@Composable
+private fun Connecting() {
+    val c = shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors.current
+    androidx.compose.foundation.layout.Column(
+        androidx.compose.ui.Modifier.fillMaxSize().background(c.background),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.material3.CircularProgressIndicator(color = shop.fileboxbd.autobackup.core.theme.BrandRed)
+        shop.fileboxbd.autobackup.core.ui.Muted("Telegram-এর সঙ্গে যুক্ত হচ্ছে…")
+    }
+}
+
 /** Login, then folders, then WhatsApp, then home. An earlier backup is offered from home. */
 @Composable
 fun AppRoot(vm: RootViewModel = hiltViewModel()) {
     val s by vm.state.collectAsState()
     val locked by LockState.appLocked.collectAsState()
+    val setupError by vm.setupError.collectAsState()
     if (s !is TdApi.AuthorizationStateReady) {
-        LoginScreen()
+        // Opening takes a few seconds; the login page then would look like a logout.
+        if (setupError != null || needsLogin(s)) LoginScreen() else Connecting()
         return
     }
     if (vm.appLockOn && locked) {

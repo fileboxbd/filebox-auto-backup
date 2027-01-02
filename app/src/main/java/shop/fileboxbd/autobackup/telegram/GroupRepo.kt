@@ -17,6 +17,7 @@ class GroupRepo @Inject constructor(
     private val kv: KeyValueStore,
 ) {
     suspend fun ensureGroup(): BackupGroup {
+        if (td.awaitReady() != TdReady.READY) throw TdException(401, "Telegram is not connected yet")
         kv.getLong(KEY_CHAT)?.let { id ->
             val chat = runCatching { td.send(TdApi.GetChat(id)) }.getOrNull()
             if (chat != null && isOurs(chat)) return finish(chat, created = false)

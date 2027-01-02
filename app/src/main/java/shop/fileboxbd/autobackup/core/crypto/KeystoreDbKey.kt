@@ -23,11 +23,26 @@ class KeystoreDbKey(private val context: Context) : DbKeyProvider {
     override fun key(): ByteArray {
         val stored = prefs.getString(PREF, null)
         if (stored != null) {
-            runCatching { return unwrap(stored) }
+            // Never make a new key here: that would lock the Telegram session out for good.
+            var error: Exception? = null
+            repeat(3) {
+                try {
+                    return unwrap(stored)
+                } catch (e: Exception) {
+                    error = e
+                    Thread.sleep(200)
+                }
+            }
+            throw IllegalStateException("stored key not readable", error)
         }
         val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        prefs.edit().putString(PREF, wrap(fresh)).apply()
+        prefs.edit().putString(PREF, wrap(fresh)).commit()
         return fresh
+    }
+
+    @Synchronized
+    override fun reset() {
+        prefs.edit().remove(PREF).commit()
     }
 
     private fun wrapper(): SecretKey {

@@ -10,6 +10,8 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.telegram.TdClient
+import shop.fileboxbd.autobackup.telegram.TdReady
 import shop.fileboxbd.autobackup.whatsapp.WaApp
 import shop.fileboxbd.autobackup.whatsapp.WaDevice
 import shop.fileboxbd.autobackup.whatsapp.WaLayout
@@ -21,6 +23,13 @@ private fun foreground(n: Notifier, text: String) =
     } else {
         ForegroundInfo(Notifier.ID_WORK, n.working(text))
     }
+
+/** Null when Telegram is ready; otherwise what the job should return: try again, or stop after 5 tries. */
+private suspend fun CoroutineWorker.notConnected(td: TdClient): androidx.work.ListenableWorker.Result? = when (td.awaitReady()) {
+    TdReady.READY -> null
+    TdReady.LOGGED_OUT -> androidx.work.ListenableWorker.Result.success()
+    TdReady.NOT_YET -> if (runAttemptCount < 5) androidx.work.ListenableWorker.Result.retry() else androidx.work.ListenableWorker.Result.success()
+}
 
 /**
  * Files and photos. Each run is a slice of about 8 minutes; if work is left,
@@ -52,9 +61,13 @@ class BackupWorker @AssistedInject constructor(
         val end = System.currentTimeMillis() + slice
         val outcome = runner.run(end)
         kv.putString(KEY_LAST_OUTCOME, outcome.name)
+        if (outcome == RunOutcome.LOGGED_OUT) tellLoggedOut()
+        // Telegram did not open in time: try again soon, a few times, then leave it to the next regular run.
+        val tries = if (outcome == RunOutcome.CONNECTING) (kv.getLong(KEY_CONNECT_TRIES) ?: 0L) + 1 else 0L
+        kv.putLong(KEY_CONNECT_TRIES, tries)
         // WhatsApp's photos, videos and voice go up with the phone's own files, not only at night.
         var waLeft = false
-        if (outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
+        if (outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.CONNECTING && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
             val metered = device.onMeteredNetwork()
             if (!metered || budget.mobileOn()) {
                 for (app in WaApp.entries) {
@@ -68,12 +81,22 @@ class BackupWorker @AssistedInject constructor(
             }
         }
         if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia() // trigger must be set again after each run
-        if (outcome == RunOutcome.MORE || waLeft) scheduler.continueSoon(long)
+        if (outcome == RunOutcome.MORE || waLeft || tries in 1L..5L) scheduler.continueSoon(long)
         return Result.success()
+    }
+
+    /** A real logout needs the person, so say it at once, at most once a day. */
+    private suspend fun tellLoggedOut() {
+        val today = DataBudget.today()
+        if (kv.getString(KEY_LOGOUT_ALERT) == today) return
+        kv.putString(KEY_LOGOUT_ALERT, today)
+        notifier.alert(Notifier.ID_WATCHDOG, "Telegram-এ আবার লগইন লাগবে", "ব্যাকআপ থেমে আছে। অ্যাপ খুলে একবার লগইন করুন।")
     }
 
     companion object {
         const val KEY_LAST_OUTCOME = "last_outcome"
+        private const val KEY_CONNECT_TRIES = "connect_tries"
+        private const val KEY_LOGOUT_ALERT = "logout_last_alert"
     }
 }
 
@@ -88,12 +111,14 @@ class WhatsAppNightWorker @AssistedInject constructor(
     private val kv: KeyValueStore,
     private val notifier: Notifier,
     private val scheduler: Scheduler,
+    private val td: TdClient,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "WhatsApp চ্যাটের কপি উঠছে")
 
     override suspend fun doWork(): Result {
         if (!device.hasFolderAccess() || kv.getLong(Scheduler.KEY_WA_ENABLED) == 0L) return Result.success()
         runCatching { setForeground(getForegroundInfo()) }
+        notConnected(td)?.let { return it }
         val metered = device.onMeteredNetwork()
         for (app in WaApp.entries) {
             val root = WaLayout.findRoot(app, device.storage) ?: continue
@@ -166,10 +191,12 @@ class ProofWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val proof: shop.fileboxbd.autobackup.restore.ProofRunner,
     private val notifier: Notifier,
+    private val td: TdClient,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ব্যাকআপ মিলিয়ে দেখা হচ্ছে")
 
     override suspend fun doWork(): Result {
+        notConnected(td)?.let { return it }
         val s = proof.run(20)
         if (s.bad > 0) {
             notifier.alert(Notifier.ID_PROOF, "${shop.fileboxbd.autobackup.core.format.BanglaFormat.number(s.bad.toLong())}টি ফাইল মেলেনি", "সেগুলো আবার উঠছে। অ্যাপের প্রমাণ পাতায় দেখুন।")
@@ -201,12 +228,14 @@ class RestoreAllWorker @AssistedInject constructor(
     private val restore: shop.fileboxbd.autobackup.restore.RestoreAll,
     private val notifier: Notifier,
     private val scheduler: Scheduler,
+    private val td: TdClient,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "পুরোনো ফাইল ফোনে আসছে")
 
     override suspend fun doWork(): Result {
         val first = inputData.getBoolean(Scheduler.KEY_FIRST, true)
         runCatching { setForeground(getForegroundInfo()) }
+        notConnected(td)?.let { return it }
         restore.run(first, System.currentTimeMillis() + 50L * 60 * 1000)
         if (restore.pending(first).isNotEmpty()) scheduler.restoreAll(first) else if (first) scheduler.restoreAll(false)
         return Result.success()

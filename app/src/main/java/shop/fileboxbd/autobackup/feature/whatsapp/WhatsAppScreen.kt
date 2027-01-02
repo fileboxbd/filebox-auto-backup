@@ -137,14 +137,18 @@ fun WhatsAppScreen(onRestore: (Snap) -> Unit, onPapers: () -> Unit = {}, vm: Wha
             ) { Text(m, style = MaterialTheme.typography.titleSmall, color = if (vm.good) Safe else Color(0xFF7A4200)) }
         }
 
-        Text("সব কপি", style = MaterialTheme.typography.titleLarge, color = c.text)
+        Text("চ্যাট ব্যাকআপ (মেসেজ)", style = MaterialTheme.typography.titleLarge, color = c.text)
+        Text(
+            "নিচের প্রতিটা কার্ড এক দিনের সব মেসেজের কপি। এগুলো WhatsApp-এর তালা দেওয়া ফাইল, তাই এখানে মেসেজ পড়া যায় না। ফেরত আনলে WhatsApp-এর ভেতরেই দেখা যাবে। ছবি আর ভিডিও দেখতে হোম থেকে WhatsApp ফোল্ডারে যান।",
+            style = MaterialTheme.typography.bodyMedium, color = c.textMuted,
+        )
         if (vm.snapshots.isEmpty()) {
             Text("এখনো কোনো কপি নেই।", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
         }
         vm.snapshots.forEach { s ->
             Box2 {
                 Text(
-                    labelOf(s.pkg) + ", " + BanglaFormat.dateTime(s.takenAt),
+                    labelOf(s.pkg) + " চ্যাট, " + BanglaFormat.dateTime(s.takenAt),
                     style = MaterialTheme.typography.titleMedium, color = c.text,
                 )
                 Text(

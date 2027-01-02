@@ -1,5 +1,7 @@
 package shop.fileboxbd.autobackup.feature.onboarding
 
+import shop.fileboxbd.autobackup.core.media.GALLERY_KINDS
+import shop.fileboxbd.autobackup.data.db.SourceFolder
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +56,20 @@ import shop.fileboxbd.autobackup.core.ui.QuietButton
 import shop.fileboxbd.autobackup.core.ui.Tone
 import shop.fileboxbd.autobackup.engine.BatteryGuide
 
+private data class FolderGroup(val label: String, val note: String?, val rows: List<SourceFolder>)
+
+/** Gallery, WhatsApp and documents as one line each; anything else the person added stays on its own. */
+private fun folderGroups(list: List<SourceFolder>): List<FolderGroup> {
+    val gallery = list.filter { it.kind in GALLERY_KINDS }
+    val wa = list.filter { it.kind == "wa_chat" || it.kind == "wa_media" }
+    val docs = list.filter { it.kind == "document" }
+    return listOf(
+        FolderGroup("গ্যালারি", "ফোনের সব ছবি, ভিডিও, স্ক্রিনশট আর রেকর্ডিং", gallery),
+        FolderGroup("WhatsApp", "চ্যাট, ছবি, ভিডিও আর ভয়েস", wa),
+        FolderGroup("ডকুমেন্ট", "ফোনের Documents ফোল্ডার", docs),
+    ).filter { it.rows.isNotEmpty() } + (list - gallery.toSet() - wa.toSet() - docs.toSet()).map { FolderGroup(folderName(it), null, listOf(it)) }
+}
+
 /** Screen 08. Camera, WhatsApp chat and media, screenshots and documents come ticked. */
 @Composable
 fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: FoldersViewModel = hiltViewModel()) {
@@ -64,8 +80,15 @@ fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: Fo
     val legacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.measure() }
     val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.addTree(uri) }
     OnResume { vm.measure() }
+    val groups = folderGroups(list)
+    // The "gallery" row already counts every photo and video, so the other picture folders are not added again.
+    fun sizeOf(g: FolderGroup): FolderSize? = g.rows
+        .filter { g.rows.size == 1 || it.kind !in GALLERY_KINDS || it.kind == "gallery" || it.kind == "audio" }
+        .mapNotNull { vm.sizes[it.id] }
+        .takeIf { it.isNotEmpty() }
+        ?.let { l -> FolderSize(l.sumOf { it.files }, l.sumOf { it.bytes }) }
     val chosen = list.filter { it.enabled }
-    val total = chosen.mapNotNull { vm.sizes[it.id] }
+    val total = groups.filter { g -> g.rows.any { it.enabled } }.mapNotNull { sizeOf(it) }
     FbScreen("ফোল্ডার বাছাই", onBack = onBack) {
         Text("কোনগুলো রাখবেন?", style = MaterialTheme.typography.headlineMedium, color = c.text)
         Muted("এই ফোল্ডারে নতুন কিছু এলেই নিজে নিজে ব্যাকআপ হবে।")
@@ -81,23 +104,23 @@ fun FolderPickScreen(onNext: (() -> Unit)?, onBack: (() -> Unit)? = null, vm: Fo
             }
         }
         vm.message?.let { Note(it) { vm.message = null } }
-        list.forEach { f ->
-            val s = vm.sizes[f.id]
+        groups.forEach { g ->
+            val on = g.rows.any { it.enabled }
+            val wifi = g.rows.all { it.rule == "wifi" }
+            val size = sizeOf(g)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable { vm.toggle(f, !f.enabled) }
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).clickable { vm.toggleAll(g.rows, !on) }
                     .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = f.enabled, onCheckedChange = { vm.toggle(f, it) }, colors = CheckboxDefaults.colors(checkedColor = BrandRed))
+                Checkbox(checked = on, onCheckedChange = { vm.toggleAll(g.rows, it) }, colors = CheckboxDefaults.colors(checkedColor = BrandRed))
                 Column(Modifier.weight(1f)) {
-                    Body(folderName(f))
-                    Muted(
-                        (if (s == null) "গোনা হচ্ছে…" else "${BanglaFormat.count(s.files.toLong())} ফাইল, ${BanglaFormat.size(s.bytes)}") +
-                            if (f.rule == "wifi") " · শুধু Wi-Fi" else "",
-                    )
+                    Body(g.label)
+                    g.note?.let { Muted(it) }
+                    Muted(if (size == null) "গোনা হচ্ছে…" else "${BanglaFormat.count(size.files.toLong())} ফাইল, ${BanglaFormat.size(size.bytes)}")
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Switch(checked = f.rule == "wifi", onCheckedChange = { vm.setWifiOnly(f, it) })
+                    Switch(checked = wifi, onCheckedChange = { vm.setWifiOnlyAll(g.rows, it) })
                     Text("শুধু Wi-Fi", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
                 }
             }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import shop.fileboxbd.autobackup.R
+import shop.fileboxbd.autobackup.core.media.Source
 import shop.fileboxbd.autobackup.core.theme.BrandRed
 import shop.fileboxbd.autobackup.core.theme.BrandRedDark
 import shop.fileboxbd.autobackup.core.theme.Inter
@@ -74,15 +75,13 @@ fun HomeScreen(
     val c = LocalFileBoxColors.current
     val safe by vm.safe.collectAsState()
     val pending by vm.pending.collectAsState()
-    val byKind by vm.byKind.collectAsState()
+    val counts by vm.counts.collectAsState()
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) vm.refresh() }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    fun n(kind: String) = byKind.filter { it.kind == kind }.sumOf { it.count }.toLong()
-    val counts = listOf(n("camera"), vm.waMedia.toLong(), n("screenshot"), n("document"))
     val (title, sub) = when {
         pending.files > 0 && safe.files > 0 -> "ব্যাকআপ চলছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি, ${BanglaFormat.size(pending.bytes)}"
         pending.files > 0 -> "শুরু হচ্ছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি"
@@ -92,7 +91,7 @@ fun HomeScreen(
     val note = when (vm.lastOutcome) {
         "WAIT_WIFI" -> "Wi-Fi পেলে বাকিটা উঠবে"
         "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
-        "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"
+        "CONNECTING" -> "Telegram-এর সঙ্গে যুক্ত হচ্ছে, নিজেই আবার শুরু হবে"
         "NO_PERMISSION" -> "ফোল্ডার পড়ার অনুমতি নেই"
         "FLOOD_WAIT" -> "Telegram একটু থামতে বলেছে, নিজেই আবার শুরু হবে"
         "NO_SPACE" -> "বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
@@ -106,7 +105,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopRow(onSettings)
-        FolderTiles(counts) { onFiles(it) }
+        FolderTiles(counts) { onFiles(it.name) }
         Box(Modifier.clickable { if (pending.files > 0) onTransfers() else onFiles(null) }) { StatusBox(title, sub, note) }
         HalfCard(
             if (vm.sdOn && onSd > 0) "দুই জায়গায় কপি" else "এক জায়গায় কপি আছে",
@@ -122,7 +121,6 @@ fun HomeScreen(
         }
         val warn = when {
             !vm.access -> "ফোল্ডার পড়ার অনুমতি নেই, ব্যাকআপ থেমে আছে"
-            vm.lastOutcome == "LOGGED_OUT" -> "Telegram থেকে লগআউট হয়ে গেছে, ব্যাকআপ থেমে আছে"
             problems.isNotEmpty() -> "${BanglaFormat.count(problems.size.toLong())} ফাইল আটকে আছে"
             vm.lowSpace -> "ফোনে জায়গা কম। বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
             vm.lastOutcome == "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
@@ -203,21 +201,20 @@ private fun TopRow(onSettings: () -> Unit) {
     }
 }
 
-/** Four folders like an app's own folders: tap one to see its files (owner's request, 29 Dec). */
+/** Three folders: gallery, WhatsApp, documents. Tap one to see its files (owner, 2 Jan). */
 @Composable
-private fun FolderTiles(counts: List<Long>, onOpen: (String) -> Unit) {
+private fun FolderTiles(counts: Map<Source, Int>, onOpen: (Source) -> Unit) {
     val c = LocalFileBoxColors.current
     val tiles = listOf(
-        Triple("ক্যামেরা", FbIcons.Camera, "CAMERA"),
-        Triple("WhatsApp", FbIcons.Chat, "WHATSAPP"),
-        Triple("স্ক্রিনশট", FbIcons.Screenshot, "SCREENSHOT"),
-        Triple("ডকুমেন্ট", FbIcons.Doc, "DOCUMENT"),
+        FbIcons.Image to Source.GALLERY,
+        FbIcons.Chat to Source.WHATSAPP,
+        FbIcons.Doc to Source.DOCUMENT,
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.forEachIndexed { i, (label, icon, key) ->
+        tiles.forEachIndexed { i, (icon, src) ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.card).clickable { onOpen(key) }
-                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.card).clickable { onOpen(src) }
+                    .padding(vertical = 16.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -225,8 +222,8 @@ private fun FolderTiles(counts: List<Long>, onOpen: (String) -> Unit) {
                     Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(c.folders[minOf(i + 1, 3)]),
                     contentAlignment = Alignment.Center,
                 ) { Icon(icon, contentDescription = null, tint = if (c.dark) Color.White else BrandRedDark, modifier = Modifier.size(26.dp)) }
-                Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1)
-                Text(BanglaFormat.number(counts[i]), style = MaterialTheme.typography.titleSmall, color = c.textMuted)
+                Text(src.label, style = MaterialTheme.typography.titleSmall, color = c.text, maxLines = 1)
+                Text(BanglaFormat.count((counts[src] ?: 0).toLong()), style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
             }
         }
     }

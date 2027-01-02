@@ -6,12 +6,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.core.media.sourceOfPath
 import shop.fileboxbd.autobackup.data.db.FileDao
-import shop.fileboxbd.autobackup.data.db.KindCount
 import shop.fileboxbd.autobackup.data.db.Totals
 import shop.fileboxbd.autobackup.engine.BackupRunner
 import shop.fileboxbd.autobackup.engine.BackupWorker
@@ -42,10 +45,13 @@ class HomeViewModel @Inject constructor(
     var sdOn by mutableStateOf(false); private set
     var lowSpace by mutableStateOf(false); private set
     var access by mutableStateOf(true); private set
-    var waMedia by mutableStateOf(0); private set
     val safe = files.watchSafe().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
     val pending = files.watchPending().stateIn(viewModelScope, SharingStarted.Eagerly, Totals(0, 0))
-    val byKind = files.watchByKind().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<KindCount>())
+    /** How many files each of the three folders holds in Telegram. */
+    val counts = remoteFiles.watchPaths()
+        .map { all -> all.groupingBy { sourceOfPath(it) }.eachCount() }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     var autoOn by mutableStateOf(false); private set
     var waSnapshots by mutableStateOf(0); private set
     var lastOutcome by mutableStateOf<String?>(null); private set
@@ -61,9 +67,14 @@ class HomeViewModel @Inject constructor(
             autoOn = scheduler.isOn()
             waSnapshots = wa.snapshots().size
             lastOutcome = kv.getString(BackupWorker.KEY_LAST_OUTCOME)
+            // Home is only shown while Telegram is logged in, so an old "logged out" is over: go on.
+            if (lastOutcome == "LOGGED_OUT") {
+                lastOutcome = null
+                kv.putString(BackupWorker.KEY_LAST_OUTCOME, "DONE")
+                if (autoOn) scheduler.continueSoon(false)
+            }
             lastRun = runner.lastRun()
             sdOn = second.tree() != null
-            waMedia = wa.mediaCount()
             otherPhone = kv.getLong(KEY_NEWPHONE_SEEN) == null &&
                 remoteFiles.anyFromOther(kv.getString("device_id") ?: "") != null
             access = device.hasFolderAccess()

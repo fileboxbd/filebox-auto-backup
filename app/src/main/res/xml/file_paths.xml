@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-path name="restored" path="Download/FileBox Restore/" />
+    <!-- Backed up files still on the phone, opened in another app when the person asks. -->
+    <external-path name="phone" path="." />
+    <cache-path name="docs" path="doc-view/" />
     <cache-path name="papers" path="papers-view/" />
 </paths>

@@ -34,7 +34,7 @@ import shop.fileboxbd.autobackup.core.ui.Body
 import shop.fileboxbd.autobackup.core.ui.ThumbBox
 import shop.fileboxbd.autobackup.core.media.Thumbs
 import shop.fileboxbd.autobackup.core.media.kindLabel
-import shop.fileboxbd.autobackup.core.media.sourceOfKind
+import shop.fileboxbd.autobackup.core.media.labelOf
 import androidx.compose.foundation.layout.size
 import shop.fileboxbd.autobackup.core.ui.DarkButton
 import shop.fileboxbd.autobackup.core.ui.FbCard
@@ -128,7 +128,7 @@ fun TransfersScreen(onBack: () -> Unit, vm: TransfersViewModel = hiltViewModel()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ThumbBox("l:" + cur.path, cur.name, Modifier.size(56.dp)) { if (cur.path.isEmpty()) null else Thumbs.local(java.io.File(cur.path)) }
                     Column(Modifier.weight(1f)) {
-                        Body(if (cur.kind.isEmpty()) cur.name else sourceOfKind(cur.kind).label)
+                        Body(if (cur.kind.isEmpty()) cur.name else labelOf(cur.kind, cur.name))
                         Muted(cur.name)
                     }
                     Muted(BanglaFormat.size(cur.size))

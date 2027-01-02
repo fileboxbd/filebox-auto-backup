@@ -109,7 +109,7 @@ fun AppNav() {
             composable(
                 "files?src={src}",
                 arguments = listOf(androidx.navigation.navArgument("src") { nullable = true; defaultValue = null }),
-            ) { e -> FilesScreen(startSource = e.arguments?.getString("src")) }
+            ) { e -> FilesScreen(startSource = e.arguments?.getString("src"), onChats = { nav.tab("whatsapp") }) }
             composable("whatsapp") {
                 WhatsAppScreen(onRestore = { nav.navigate("restore/${it.pkg}_${it.id}") }, onPapers = { nav.tab("papers") })
             }

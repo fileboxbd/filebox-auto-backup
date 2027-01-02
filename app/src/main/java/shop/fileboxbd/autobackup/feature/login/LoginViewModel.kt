@@ -29,6 +29,8 @@ class LoginViewModel @Inject constructor(private val auth: AuthRepo) : ViewModel
         auth.start()
     }
 
+    fun startOver() = auth.startOver()
+
     fun submitPhone(local: String) = act {
         auth.sendPhone(BdPhone.toInternational(local))
         changingNumber = false

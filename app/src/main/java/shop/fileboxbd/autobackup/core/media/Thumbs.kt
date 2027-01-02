@@ -22,7 +22,10 @@ object Thumbs {
         cache.put(key, b)
     }
 
-    fun canMake(name: String) = mediaTypeOf(name).let { it == MediaType.PHOTO || it == MediaType.VIDEO }
+    /** Photos, videos, and the first page of a PDF. */
+    fun canMake(name: String) = isPdf(name) || mediaTypeOf(name).let { it == MediaType.PHOTO || it == MediaType.VIDEO }
+
+    fun isPdf(name: String) = name.endsWith(".pdf", ignoreCase = true)
 
     /** A picture at most [max] pixels wide, or null when the file is not a photo or video. */
     @Suppress("DEPRECATION")
@@ -32,6 +35,7 @@ object Thumbs {
         MediaType.VIDEO -> (if (Build.VERSION.SDK_INT >= 29) runCatching { ThumbnailUtils.createVideoThumbnail(file, Size(max, max), null) }.getOrNull() else null)
             ?: runCatching { ThumbnailUtils.createVideoThumbnail(file.path, MediaStore.Images.Thumbnails.MINI_KIND) }.getOrNull()
             ?: frame(file.path, max)
+        MediaType.DOC -> if (isPdf(file.name)) PdfPages.firstPage(file, max) else null
         else -> null
     }
 

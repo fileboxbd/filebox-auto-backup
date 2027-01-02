@@ -80,6 +80,13 @@ fun LoginScreen(vm: LoginViewModel = hiltViewModel()) {
                 "এই APK-তে Telegram-এর api_id বসানো হয়নি",
                 "GitHub-এর Secrets-এ TG_API_ID আর TG_API_HASH বসিয়ে আবার বিল্ড করতে হবে।",
             )
+            setupError != null && !shop.fileboxbd.autobackup.telegram.needsLogin(s) -> {
+                Notice(
+                    "Telegram-এর সংযোগ খোলা যাচ্ছে না",
+                    "আগে অ্যাপটা বন্ধ করে আবার খুলে দেখুন। তাতেও না হলে নিচের বোতাম চেপে আবার লগইন করুন। Telegram-এ রাখা ব্যাকআপ যেমন আছে তেমনই থাকবে।",
+                )
+                TextButton(onClick = { vm.startOver() }) { Text("আবার লগইন করুন", color = BrandRed) }
+            }
             s == null || s is TdApi.AuthorizationStateWaitTdlibParameters ||
                 s is TdApi.AuthorizationStateLoggingOut || s is TdApi.AuthorizationStateClosing ||
                 s is TdApi.AuthorizationStateClosed || s is TdApi.AuthorizationStateReady -> Loading()

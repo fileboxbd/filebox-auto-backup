@@ -1,6 +1,13 @@
 package shop.fileboxbd.autobackup.telegram
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +44,24 @@ data class TdConfig(
 
 /** Gives the TDLib database key. The app keeps it wrapped by Android Keystore. */
 fun interface DbKeyProvider {
+    /** Throws when the stored key cannot be read right now; never replaces it on its own. */
     fun key(): ByteArray
+
+    /** Forgets the key. Only when the person chose to log in again. */
+    fun reset() = Unit
+}
+
+/** NOT_YET is not a logout: TDLib is still opening its database. */
+enum class TdReady { READY, LOGGED_OUT, NOT_YET }
+
+/** True only when Telegram really wants a login; null, closing and opening states are not that. */
+fun needsLogin(s: TdApi.AuthorizationState?): Boolean = when (s) {
+    null,
+    is TdApi.AuthorizationStateReady,
+    is TdApi.AuthorizationStateWaitTdlibParameters,
+    is TdApi.AuthorizationStateClosing,
+    is TdApi.AuthorizationStateClosed -> false
+    else -> true
 }
 
 /**
@@ -63,6 +87,7 @@ class TdClient @Inject constructor(
 
     private val pendingSends = ConcurrentHashMap<Long, CompletableDeferred<TdApi.Message>>()
     private val lock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var client: Client? = null
@@ -76,13 +101,29 @@ class TdClient @Inject constructor(
         }
     }
 
+    /**
+     * Background jobs start in a fresh process, where TDLib needs a few seconds to open.
+     * Everything that talks to Telegram waits here first instead of taking that for a logout.
+     */
+    suspend fun awaitReady(timeoutMs: Long = 60_000): TdReady {
+        start()
+        val s = withTimeoutOrNull(timeoutMs) {
+            _auth.first { it is TdApi.AuthorizationStateReady || needsLogin(it) }
+        }
+        return when {
+            s == null -> TdReady.NOT_YET
+            s is TdApi.AuthorizationStateReady -> TdReady.READY
+            else -> TdReady.LOGGED_OUT
+        }
+    }
+
     private fun onUpdate(o: TdApi.Object) {
         when (o) {
             is TdApi.UpdateAuthorizationState -> {
                 val s = o.authorizationState
                 _auth.value = s
                 when (s) {
-                    is TdApi.AuthorizationStateWaitTdlibParameters -> sendParameters()
+                    is TdApi.AuthorizationStateWaitTdlibParameters -> scope.launch { openDatabase() }
                     is TdApi.AuthorizationStateClosed -> {
                         synchronized(lock) { client = null }
                         start() // fresh client, back to the phone number screen
@@ -99,12 +140,40 @@ class TdClient @Inject constructor(
         _updates.tryEmit(o)
     }
 
-    private fun sendParameters() {
+    /** The phone's key store can fail for a moment (after a restart, low memory), so try again. */
+    private suspend fun openDatabase() {
         if (!isConfigured) {
             _setupError.value = "NO_API_ID"
             return
         }
-        val p = TdApi.SetTdlibParameters().apply {
+        var last = "unknown"
+        for (attempt in 0 until 5) {
+            if (attempt > 0) delay(2_000L * attempt)
+            try {
+                send(parameters())
+                _setupError.value = null
+                return
+            } catch (e: TdException) {
+                last = e.message
+            } catch (e: Exception) {
+                last = e.javaClass.simpleName
+            }
+        }
+        _setupError.value = last
+    }
+
+    /** The saved session cannot be opened any more: start clean. The backup in Telegram is not touched. */
+    fun startOver() {
+        scope.launch {
+            _setupError.value = null
+            keys.reset()
+            java.io.File(config.databaseDir).deleteRecursively()
+            openDatabase()
+        }
+    }
+
+    private fun parameters(): TdApi.SetTdlibParameters = 
+        TdApi.SetTdlibParameters().apply {
             useTestDc = false
             databaseDirectory = config.databaseDir
             filesDirectory = config.filesDir
@@ -120,8 +189,6 @@ class TdClient @Inject constructor(
             systemVersion = config.systemVersion
             applicationVersion = config.appVersion
         }
-        start().send(p) { r -> if (r is TdApi.Error) _setupError.value = r.message }
-    }
 
     suspend fun <R : TdApi.Object> send(fn: TdApi.Function<R>): R = suspendCancellableCoroutine { cont ->
         start().send(fn) { r ->
