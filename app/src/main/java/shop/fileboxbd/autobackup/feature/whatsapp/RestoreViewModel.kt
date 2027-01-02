@@ -38,6 +38,8 @@ class RestoreViewModel @Inject constructor(
     var problem by mutableStateOf<String?>(null)
     var passwordKnown by mutableStateOf(false)
     private var job: Job? = null
+    /** The person pressed Cancel on Android's question. */
+    private var saidNo = false
 
     val app: WaApp? get() = (state?.pkg ?: picked?.pkg)?.let { WaApp.of(it) }
 
@@ -163,8 +165,6 @@ class RestoreViewModel @Inject constructor(
         return true
     }
 
-    /** The person pressed Cancel on Android's question. */
-    private var saidNo = false
 
     fun uninstallAnswer(canceled: Boolean) {
         saidNo = canceled

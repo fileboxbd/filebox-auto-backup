@@ -102,7 +102,7 @@ fun AppNav() {
     val darkBar = NightPages.on || c.dark
     LaunchedEffect(act, darkBar) { act?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).run { isAppearanceLightStatusBars = !darkBar; isAppearanceLightNavigationBars = !darkBar } } }
     Column(Modifier.fillMaxSize().background(if (NightPages.on) Color(0xFF101114) else c.background)) {
-        Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().then(if (current in bare) Modifier.navigationBarsPadding() else Modifier).imePadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().padding(bottom = if (current in bare) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp).imePadding()) {
             NavHost(nav, startDestination = "home") {
                 composable("home") { HomeScreen(go) }
                 page("gallery?f={f}", "f") { GalleryScreen(it.num("f"), go) }

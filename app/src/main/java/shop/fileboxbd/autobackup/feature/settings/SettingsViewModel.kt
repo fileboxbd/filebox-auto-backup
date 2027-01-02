@@ -40,6 +40,7 @@ class SettingsViewModel @Inject constructor(
     var mobileOn by mutableStateOf(true); private set
     var sdSet by mutableStateOf(false); private set
     var appLock by mutableStateOf(false); private set
+    var alerts by mutableStateOf(true); private set
     var pinSet by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
     val usedToday = usage.watch(DataBudget.today()).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -137,7 +138,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    var alerts by mutableStateOf(true); private set
 
     fun changeAlerts(on: Boolean) {
         alerts = on

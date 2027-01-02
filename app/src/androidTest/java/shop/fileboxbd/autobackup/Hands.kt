@@ -46,7 +46,7 @@ class Hands(private val name: String) {
         return false
     }
 
-    fun swipe(up: Boolean) { val w = d.displayWidth; val h = d.displayHeight; if (up) d.swipe(w / 2, h * 7 / 10, w / 2, h * 3 / 10, 25) else d.swipe(w / 2, h * 3 / 10, w / 2, h * 7 / 10, 25); Thread.sleep(500) }
+    fun swipe(up: Boolean) { val w = d.displayWidth; val h = d.displayHeight; if (up) d.swipe(w / 2, h * 64 / 100, w / 2, h * 36 / 100, 25) else d.swipe(w / 2, h * 36 / 100, w / 2, h * 64 / 100, 25); Thread.sleep(500) }
 
     fun tap(t: String, seconds: Int = 6, long: Boolean = false): Boolean = try { tapOnce(t, seconds, long) } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(800); tapOnce(t, seconds, long) }
 

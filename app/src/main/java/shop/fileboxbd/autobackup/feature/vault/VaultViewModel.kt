@@ -44,6 +44,8 @@ class VaultViewModel @Inject constructor(
     var viewing by mutableStateOf<VaultItem?>(null); private set
     var pages by mutableStateOf<List<Bitmap>>(emptyList()); private set
     var adding by mutableStateOf(false)
+    /** Papers already in Telegram from an earlier phone; they need the old key. */
+    var waitingInTelegram by mutableStateOf(0); private set
     private var newKey: ByteArray? = null
     private var firstPin: String? = null
     val items = repo.items.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -70,9 +72,6 @@ class VaultViewModel @Inject constructor(
         recoveryCode = code
         stage = VaultStage.NEW_PIN
     }
-
-    /** Papers already in Telegram from an earlier phone; they need the old key. */
-    var waitingInTelegram by mutableStateOf(0); private set
 
     fun startRecover() {
         error = null

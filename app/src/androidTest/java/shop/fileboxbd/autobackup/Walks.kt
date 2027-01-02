@@ -49,6 +49,12 @@ class FirstPhone {
             h.tab("ফাইল"); h.tap("ঈদ ২০২৬"); Thread.sleep(1500); h.see("৩টা ফাইল"); h.shot("folder"); h.back()
             h.tap("স্টার"); Thread.sleep(1000); h.shot("starred")
         }
+        h.part("upload by hand") {
+            h.tab("ফাইল"); h.tap("ফাইল তুলুন"); Thread.sleep(3500); h.shot("system-picker")
+            h.d.findObjects(By.textContains("IMG_24")).firstOrNull()?.click() ?: h.miss("a picture in the picker"); Thread.sleep(1500)
+            (h.d.findObject(By.textContains("SELECT")) ?: h.d.findObject(By.textContains("Select")) ?: h.d.findObject(By.text("Open")))?.click()
+            h.see("ফাইল উঠেছে", 30); h.shot("uploaded")
+        }
         h.part("bin") {
             h.tab("গ্যালারি"); Thread.sleep(1200); h.tap("IMG_2403.jpg", long = true); h.tap("মুছুন"); h.shot("delete-ask")
             h.d.findObjects(By.text("মুছুন")).minByOrNull { it.visibleBounds.centerY() }?.click(); Thread.sleep(1500)
@@ -78,7 +84,9 @@ class FirstPhone {
             val key = h.d.findObjects(By.textContains("")).mapNotNull { it.text }.filter { it.matches(Regex("[A-Z0-9]{5}")) }
             h.log("key groups ${key.size}")
             h.tap("আমি খাতায় লিখে রেখেছি"); h.tap("এরপর"); h.type(key.getOrElse(2) { "" }, 0); h.type(key.getOrElse(8) { "" }, 1); h.hideKeys(); h.shot("vault-confirm"); h.tap("মিলিয়ে দেখুন"); Thread.sleep(1200); h.shot("vault-list")
-            h.back(); h.tap("জরুরি কাগজ"); h.shot("vault-locked"); h.pin("111111"); h.see("PIN মেলেনি"); h.pin("246810"); h.see("শুধু আপনি খুলতে পারেন"); h.back()
+            h.back(); h.tap("জরুরি কাগজ"); h.shot("vault-locked"); h.pin("111111"); h.see("PIN মেলেনি"); h.pin("246810"); h.see("শুধু আপনি খুলতে পারেন")
+            h.tap("কাগজ যোগ করুন"); Thread.sleep(3500); h.d.findObjects(By.textContains("IMG_24")).firstOrNull()?.click() ?: h.miss("a picture for the vault"); Thread.sleep(2000)
+            h.type("আমার NID"); h.hideKeys(); h.shot("vault-add"); h.tap("রাখুন"); Thread.sleep(4000); h.tap("NID ও জন্ম নিবন্ধন"); h.shot("vault-category"); h.tap("আমার NID"); Thread.sleep(2500); h.shot("vault-paper"); h.back(); h.back(); h.back()
         }
         h.part("whatsapp") {
             h.tab("WhatsApp"); Thread.sleep(2500); h.shot("whatsapp")
