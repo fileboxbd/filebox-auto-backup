@@ -42,6 +42,18 @@ data class TdConfig(
     val appVersion: String,
 )
 
+/** What the app talks to: TDLib, or in automatic tests a stand-in. */
+fun interface TdWire {
+    fun send(fn: TdApi.Function<*>, answer: (TdApi.Object) -> Unit)
+}
+
+/** TDLib itself. */
+fun openTdlib(onUpdate: (TdApi.Object) -> Unit): TdWire {
+    runCatching { Client.execute(TdApi.SetLogVerbosityLevel(1)) }
+    val c = Client.create({ onUpdate(it) }, null, null)
+    return TdWire { fn, answer -> c.send(fn) { answer(it) } }
+}
+
 /** Gives the TDLib database key. The app keeps it wrapped by Android Keystore. */
 fun interface DbKeyProvider {
     /** Throws when the stored key cannot be read right now; never replaces it on its own. */
@@ -90,16 +102,17 @@ class TdClient @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
-    private var client: Client? = null
+    private var client: TdWire? = null
 
     val isConfigured: Boolean get() = config.apiId != 0 && config.apiHash.isNotEmpty()
 
-    fun start(): Client = synchronized(lock) {
+    private fun wire(): TdWire = synchronized(lock) {
         client ?: run {
-            runCatching { Client.execute(TdApi.SetLogVerbosityLevel(1)) }
-            Client.create({ onUpdate(it) }, null, null).also { client = it }
+            openWire(config) { onUpdate(it) }.also { client = it }
         }
     }
+
+    fun start() { wire() }
 
     /**
      * Background jobs start in a fresh process, where TDLib needs a few seconds to open.
@@ -174,7 +187,7 @@ class TdClient @Inject constructor(
 
     private fun parameters(): TdApi.SetTdlibParameters = 
         TdApi.SetTdlibParameters().apply {
-            useTestDc = shop.fileboxbd.autobackup.BuildConfig.TEST_DC
+            useTestDc = false
             databaseDirectory = config.databaseDir
             filesDirectory = config.filesDir
             databaseEncryptionKey = keys.key()
@@ -191,7 +204,7 @@ class TdClient @Inject constructor(
         }
 
     suspend fun <R : TdApi.Object> send(fn: TdApi.Function<R>): R = suspendCancellableCoroutine { cont ->
-        start().send(fn) { r ->
+        wire().send(fn) { r ->
             if (r is TdApi.Error) {
                 cont.resumeWithException(TdException(r.code, r.message))
             } else {
@@ -208,7 +221,7 @@ class TdClient @Inject constructor(
     suspend fun sendAndConfirm(fn: TdApi.SendMessage, onQueued: (TdApi.Message) -> Unit = {}): TdApi.Message {
         val done = CompletableDeferred<TdApi.Message>()
         var queued: TdApi.Message? = null
-        start().send(fn) { r ->
+        wire().send(fn) { r ->
             if (r is TdApi.Error) {
                 done.completeExceptionally(TdException(r.code, r.message))
             } else {
@@ -224,7 +237,7 @@ class TdClient @Inject constructor(
             // The job was stopped: TDLib would go on sending, and the next run would send it again.
             queued?.let { m ->
                 pendingSends.remove(m.id)
-                runCatching { start().send(TdApi.DeleteMessages(m.chatId, longArrayOf(m.id), true)) { } }
+                runCatching { wire().send(TdApi.DeleteMessages(m.chatId, longArrayOf(m.id), true)) { } }
             }
             throw e
         }

@@ -28,5 +28,10 @@ jobs:
           fail-on-cache-miss: true
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
-      - run: chmod +x gradlew && ./gradlew --no-daemon :app:compileDebugKotlin 2>&1 | tee /tmp/k.log | grep -vE "^w: " | tail -150; exit ${PIPESTATUS[0]}
-      - run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Compile
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon :app:compileDebugKotlin 2>&1 | grep -vE "^w: " | tail -200
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest

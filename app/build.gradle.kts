@@ -31,7 +31,8 @@ android {
         versionName = "2.0.0"
         buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
         buildConfigField("String", "LICENSE_URL", "\"" + (secret("LICENSE_URL") ?: "") + "\"")
-        buildConfigField("boolean", "TEST_DC", if (project.hasProperty("testDc")) "true" else "false")
+        // Only read by debug builds: a stand-in for Telegram that keeps files on the phone, for automatic tests.
+        buildConfigField("boolean", "FAKE_TELEGRAM", if (project.hasProperty("fakeTelegram")) "true" else "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
     }
