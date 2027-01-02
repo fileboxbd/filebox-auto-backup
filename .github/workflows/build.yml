@@ -52,7 +52,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Optional signing. Without these secrets the APKs come out unsigned.
+      # With the owner's key in the secrets the APK is the real one. Without it the APK is signed with a key made
+      # for this run only: good for trying on a phone, never for customers, because it cannot be updated later.
       - name: Keystore from secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.FILEBOX_KEYSTORE_BASE64 }}
@@ -60,6 +61,14 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "FILEBOX_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "APK_KIND=release" >> "$GITHUB_ENV"
+          else
+            P=$(openssl rand -hex 16); echo "::add-mask::$P"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/trial.jks" -storepass "$P" -keypass "$P" -alias trial -keyalg RSA -keysize 2048 -validity 365 -dname "CN=FileBox trial" 2>/dev/null
+            echo "FILEBOX_KEYSTORE_FILE=$RUNNER_TEMP/trial.jks" >> "$GITHUB_ENV"
+            echo "TRIAL_PASSWORD=$P" >> "$GITHUB_ENV"
+            echo "APK_KIND=TRIAL" >> "$GITHUB_ENV"
+            echo "::warning::No signing key in the secrets: this APK is only for trying."
           fi
 
       - name: Unit tests
@@ -69,9 +78,9 @@ jobs:
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          FILEBOX_KEYSTORE_PASSWORD: ${{ secrets.FILEBOX_KEYSTORE_PASSWORD }}
-          FILEBOX_KEY_ALIAS: ${{ secrets.FILEBOX_KEY_ALIAS }}
-          FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD }}
+          FILEBOX_KEYSTORE_PASSWORD: ${{ secrets.FILEBOX_KEYSTORE_PASSWORD || env.TRIAL_PASSWORD }}
+          FILEBOX_KEY_ALIAS: ${{ secrets.FILEBOX_KEY_ALIAS || 'trial' }}
+          FILEBOX_KEY_PASSWORD: ${{ secrets.FILEBOX_KEY_PASSWORD || env.TRIAL_PASSWORD }}
         run: |
           if [ -z "$TG_API_ID" ]; then echo "::warning::TG_API_ID secret is missing, login will not work in this APK"; fi
           ./gradlew --no-daemon assembleRelease
@@ -88,7 +97,7 @@ jobs:
       # The repository is public, so keep the APKs (which hold api_id) for one day only.
       - uses: actions/upload-artifact@v4
         with:
-          name: filebox-auto-backup-apk
+          name: filebox-auto-backup-apk-${{ env.APK_KIND }}
           path: app/build/outputs/apk/release/*.apk
           retention-days: 1
       - uses: actions/upload-artifact@v4

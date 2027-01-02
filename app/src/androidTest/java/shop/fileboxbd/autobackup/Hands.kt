@@ -19,7 +19,10 @@ class Hands(private val name: String) {
     val wrong = ArrayList<String>()
 
     fun log(s: String) { Log.i("FileBoxTest", s) }
-    fun miss(s: String) { wrong += s; log("MISSING $s"); shot("missing") }
+    fun miss(s: String) { wrong += s; log("MISSING $s"); shot("missing"); if (wrong.size > 30) throw Error("too much is missing, stopping") }
+
+    /** Pressing back once too often leaves the app; come back in. */
+    private fun here() { if (d.currentPackageName != "shop.fileboxbd.backup") { open(); Thread.sleep(1500) } }
 
     fun open() {
         val i = ins.context.packageManager.getLaunchIntentForPackage("shop.fileboxbd.backup")!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -60,6 +63,7 @@ class Hands(private val name: String) {
 
     /** The menu at the bottom. */
     fun tab(t: String) {
+        here()
         val o = d.findObjects(By.text(t)).maxByOrNull { it.visibleBounds.centerY() }
         if (o == null) miss("tab $t") else o.click()
         Thread.sleep(900)
@@ -75,7 +79,7 @@ class Hands(private val name: String) {
     fun back() { d.pressBack(); Thread.sleep(700) }
     fun sh(c: String): String = d.executeShellCommand(c)
     fun pin(p: String) { p.forEach { x -> d.findObject(By.desc("$x"))?.click() ?: miss("key $x"); Thread.sleep(150) }; Thread.sleep(1500) }
-    fun part(s: String, f: () -> Unit) { log("== $s"); try { f() } catch (e: Throwable) { miss("$s: $e"); Log.e("FileBoxTest", s, e) } }
+    fun part(s: String, f: () -> Unit) { log("== $s"); try { f() } catch (e: Throwable) { if (wrong.size > 30) throw e; miss("$s: $e"); Log.e("FileBoxTest", s, e) } }
 
     fun login() {
         open()

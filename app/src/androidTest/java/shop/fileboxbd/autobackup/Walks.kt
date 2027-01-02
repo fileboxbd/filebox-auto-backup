@@ -21,7 +21,7 @@ class FirstPhone {
             h.swipe(true); h.shot("home-2"); h.swipe(true); h.shot("home-3"); h.swipe(false); h.swipe(false)
         }
         check(h.wrong.size < 4) { "could not get in: " + h.wrong }
-        h.part("transfers") { h.tap("উঠছে", 10); h.shot("transfers"); h.back() }
+        h.part("transfers") { h.tab("আরও"); h.tab("হোম"); h.find("উঠছে")?.click(); Thread.sleep(1200); h.shot("transfers") }
         h.part("finish") {
             h.tab("হোম")
             val end = System.currentTimeMillis() + 240_000

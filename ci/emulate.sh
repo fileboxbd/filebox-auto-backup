@@ -5,7 +5,12 @@ P=shop.fileboxbd.backup; OUT=$PWD/shots; mkdir -p $OUT
 grant() { adb shell appops set --uid $P MANAGE_EXTERNAL_STORAGE allow; adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb shell dumpsys deviceidle whitelist +$P; }
 adb wait-for-device; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell getprop ro.product.cpu.abilist
-for d in $(ls seed); do adb push -q seed/$d /sdcard/ ; done
+# The shared storage comes up a little after the phone itself.
+for i in $(seq 1 60); do adb shell "mkdir -p /sdcard/DCIM && touch /sdcard/DCIM/.t && rm /sdcard/DCIM/.t" && break; sleep 3; done
+sleep 10
+for d in $(ls seed); do adb push seed/$d /sdcard/ | tail -2; done
+WANT=$(find seed -type f | wc -l); HAVE=$(adb shell "find /sdcard/DCIM /sdcard/Documents /sdcard/Download /sdcard/Movies /sdcard/MyOddFolder /sdcard/Pictures /sdcard/Recordings /sdcard/Study /sdcard/Android/media/com.whatsapp -type f" | wc -l)
+echo "files wanted $WANT, on the phone $HAVE"; [ "$HAVE" -ge "$WANT" ] || { echo "test files are missing"; exit 1; }
 adb shell "am broadcast -a android.intent.action.MEDIA_MOUNTED -d file:///sdcard" >/dev/null
 adb push wa.apk /data/local/tmp/wa.apk; adb install -r wa.apk
 adb install -r -g $(ls app/build/outputs/apk/debug/*universal*.apk); adb install -r $(ls app/build/outputs/apk/androidTest/debug/*.apk)
