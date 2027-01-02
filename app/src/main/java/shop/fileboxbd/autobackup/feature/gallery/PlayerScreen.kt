@@ -121,7 +121,7 @@ class PlayerViewModel @Inject constructor(@ApplicationContext private val ctx: C
 
     fun flip() { if (error != null) play(at) else if (player.isPlaying) player.pause() else player.play() }
     fun seek(ms: Long) { pos = ms; player.seekTo(ms) }
-    fun setSpeed(n: Int) { speed = n; player.setPlaybackSpeed(SPEEDS[n]) }
+    fun pickSpeed(n: Int) { speed = n; player.setPlaybackSpeed(SPEEDS[n]) }
     override fun onCleared() = player.release()
 
     companion object { val SPEEDS = listOf(0.5f, 1f, 1.5f, 2f) }
@@ -196,7 +196,7 @@ fun PlayerScreen(onBack: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         controls()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("0.5x", "1x", "1.5x", "2x").forEachIndexed { n, t ->
-                Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(14.dp)).background(if (vm.speed == n) Color.White else NightSoft).clickable(role = Role.Button) { vm.setSpeed(n) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(14.dp)).background(if (vm.speed == n) Color.White else NightSoft).clickable(role = Role.Button) { vm.pickSpeed(n) }, contentAlignment = Alignment.Center) {
                     T(BanglaFormat.digits(t), 15, Semi, if (vm.speed == n) Color.Black else Color.White)
                 }
             }
