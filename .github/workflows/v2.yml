@@ -59,6 +59,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
       - name: Build
+        env: { TG_API_ID: '1', TG_API_HASH: 'stand-in' } # not real: this build never reaches Telegram
         run: |
           chmod +x gradlew
           set -o pipefail

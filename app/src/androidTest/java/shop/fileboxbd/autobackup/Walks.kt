@@ -20,6 +20,7 @@ class FirstPhone {
             Thread.sleep(4000); h.shot("home-running")
             h.swipe(true); h.shot("home-2"); h.swipe(true); h.shot("home-3"); h.swipe(false); h.swipe(false)
         }
+        check(h.wrong.size < 4) { "could not get in: " + h.wrong }
         h.part("transfers") { h.tap("উঠছে", 10); h.shot("transfers"); h.back() }
         h.part("finish") {
             h.tab("হোম")
@@ -113,6 +114,7 @@ class NewPhone {
             h.login()
             h.see("কী কী উঠবে?", 30); h.tap("ব্যাকআপ শুরু করুন"); h.see("স্টোরেজ", 30); Thread.sleep(6000); h.shot("home")
         }
+        check(h.wrong.size < 4) { "could not get in: " + h.wrong }
         h.part("restore") {
             h.tab("আরও"); h.tap("সব ফেরত আনুন"); h.see("আপনার ব্যাকআপ পাওয়া গেছে", 60); h.shot("found"); h.swipe(true); h.shot("found-2")
             h.tap("আনা শুরু করুন"); Thread.sleep(9000); h.shot("coming")
