@@ -24,6 +24,10 @@ class AuthRepo @Inject constructor(private val td: TdClient) {
         td.send(TdApi.CheckAuthenticationCode(code))
     }
 
+    suspend fun resendCode() {
+        td.send(TdApi.ResendAuthenticationCode(null))
+    }
+
     suspend fun sendPassword(password: String) {
         td.send(TdApi.CheckAuthenticationPassword(password))
     }

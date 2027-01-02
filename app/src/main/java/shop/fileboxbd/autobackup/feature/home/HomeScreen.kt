@@ -3,282 +3,324 @@ package shop.fileboxbd.autobackup.feature.home
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.material3.TextButton
-import shop.fileboxbd.autobackup.core.format.BanglaFormat
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import shop.fileboxbd.autobackup.R
-import shop.fileboxbd.autobackup.core.media.Source
-import shop.fileboxbd.autobackup.core.theme.BrandRed
-import shop.fileboxbd.autobackup.core.theme.BrandRedDark
-import shop.fileboxbd.autobackup.core.theme.Inter
-import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
-import shop.fileboxbd.autobackup.core.ui.FbIcons
+import shop.fileboxbd.autobackup.core.format.BanglaFormat
+import shop.fileboxbd.autobackup.core.media.MediaType
+import shop.fileboxbd.autobackup.core.theme.*
+import shop.fileboxbd.autobackup.core.ui.*
+import shop.fileboxbd.autobackup.data.Coverage
+import shop.fileboxbd.autobackup.data.PhoneSpace
+import shop.fileboxbd.autobackup.data.TypeTotal
+import shop.fileboxbd.autobackup.data.db.DataUsage
+import shop.fileboxbd.autobackup.engine.LiveTransfer
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
 
-/** Stage 0: the home screen with no backup yet. Real numbers arrive in stage 1 onward. */
+fun nf(n: Int) = BanglaFormat.number(n.toLong())
+fun nf(n: Long) = BanglaFormat.number(n)
+fun gb(b: Long) = BanglaFormat.size(b)
+
 @Composable
-fun HomeScreen(
-    modifier: Modifier = Modifier,
-    onTelegramTest: () -> Unit = {},
-    onSettings: () -> Unit = {},
-    onProof: () -> Unit = {},
-    onFreeSpace: () -> Unit = {},
-    onTransfers: () -> Unit = {},
-    onFiles: (String?) -> Unit = {},
-    onNewPhone: () -> Unit = {},
-    vm: HomeViewModel = hiltViewModel(),
-) {
+fun HomeScreen(go: (String) -> Unit, vm: HomeViewModel = hiltViewModel()) {
+    val cover by vm.cover.collectAsState()
+    val ready by vm.ready.collectAsState()
+    val space by vm.space.collectAsState()
+    val types by vm.types.collectAsState()
+    val current by vm.current.collectAsState()
+    val speed by vm.speed.collectAsState()
+    val paused by vm.paused.collectAsState()
+    val freeable by vm.freeable.collectAsState()
+    val week by vm.week.collectAsState()
     val searching by vm.searching.collectAsState()
-    val onSd by vm.onSd.collectAsState()
-    val problems by vm.problems.collectAsState()
-    val live by vm.current.collectAsState()
+    LaunchedEffect(Unit) { vm.watch() }
+    OnResume { vm.again() }
+    val all = cover.values.fold(Coverage()) { a, b -> a + b }
+    HomeContent(
+        HomeState(vm.name, ready, all, space, types, current, speed, paused, freeable, week, searching, vm.why, vm.access, vm.lastRun, vm.otherPhone, vm.chatRestoreOpen),
+        go, onPause = vm::pause, onRun = vm::runNow, onNewPhone = { vm.newPhoneSeen(); go("newphone") },
+    )
+}
+
+data class HomeState(
+    val name: String, val ready: Boolean, val all: Coverage, val space: PhoneSpace, val types: Map<MediaType, TypeTotal>,
+    val current: LiveTransfer?, val speed: Long, val paused: Boolean, val freeable: Long, val week: List<DataUsage>,
+    val searching: Boolean = false, val why: String? = null, val access: Boolean = true, val lastRun: Long? = null,
+    val otherPhone: Boolean = false, val chatRestore: Boolean = false,
+)
+
+@Composable
+fun HomeContent(s: HomeState, go: (String) -> Unit, onPause: () -> Unit, onRun: () -> Unit, onNewPhone: () -> Unit) {
     val c = LocalFileBoxColors.current
-    val safe by vm.safe.collectAsState()
-    val pending by vm.pending.collectAsState()
-    val counts by vm.counts.collectAsState()
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) vm.refresh() }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
-    val (title, sub) = when {
-        pending.files > 0 && safe.files > 0 -> "ব্যাকআপ চলছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি, ${BanglaFormat.size(pending.bytes)}"
-        pending.files > 0 -> "শুরু হচ্ছে" to "${BanglaFormat.count(pending.files.toLong())} ফাইল ওঠা বাকি"
-        safe.files > 0 -> "সব নিরাপদ" to "${BanglaFormat.count(safe.files.toLong())} ফাইল, ${BanglaFormat.size(safe.bytes)}"
-        else -> "Telegram যুক্ত" to "অটো ব্যাকআপ চালু করলে ফাইল উঠতে শুরু করবে"
-    }
-    val note = when (vm.lastOutcome) {
-        "WAIT_WIFI" -> "Wi-Fi পেলে বাকিটা উঠবে"
-        "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
-        "CONNECTING" -> "Telegram-এর সঙ্গে যুক্ত হচ্ছে, নিজেই আবার শুরু হবে"
-        "NO_PERMISSION" -> "ফোল্ডার পড়ার অনুমতি নেই"
-        "FLOOD_WAIT" -> "Telegram একটু থামতে বলেছে, নিজেই আবার শুরু হবে"
-        "NO_SPACE" -> "বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
-        else -> vm.lastRun?.let { "শেষ ব্যাকআপ ${BanglaFormat.dateTime(it)}" } ?: "Telegram-এ লগইন হয়েছে"
-    }
     Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
+        Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TopRow(onSettings)
-        FolderTiles(counts) { onFiles(it.name) }
-        Box(Modifier.clickable { if (pending.files > 0) onTransfers() else onFiles(null) }) { StatusBox(title, sub, note) }
-        HalfCard(
-            if (vm.sdOn && onSd > 0) "দুই জায়গায় কপি" else "এক জায়গায় কপি আছে",
-            if (vm.sdOn && onSd > 0) "Telegram ও SD কার্ড" else "শুধু আপনার Telegram-এ",
-            "প্রমাণ দেখুন", Color(0xFF006A42), Modifier.fillMaxWidth(), onProof,
-        )
-        if (searching) Text("Telegram-এ আগের ব্যাকআপ খোঁজা হচ্ছে…", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
-        if (vm.otherPhone) {
-            shop.fileboxbd.autobackup.core.ui.Note("আগের ফোনের ব্যাকআপ পাওয়া গেছে। এই ফোনে আনতে চাপুন") {
-                vm.newPhoneSeen()
-                onNewPhone()
+        Row(Modifier.fillMaxWidth().heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                T("শুভ " + BanglaFormat.hour(LocalTime.now().hour) + if (s.name.isEmpty()) "" else ", ${s.name}", 23, Bold, height = 1.35, lines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Safe))
+                    T(if (s.searching) "Telegram-এর তালিকা পড়া হচ্ছে…" else "Telegram যুক্ত আছে", 13, color = c.textMuted)
+                }
+            }
+            SquareButton(FbIcons.Search, "ফাইল খুঁজুন") { go("files") }
+            Image(
+                painterResource(R.drawable.fb_logo), "অ্যাকাউন্ট",
+                Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color.White).clickable(role = Role.Button) { go("devices") },
+            )
+        }
+        if (!s.access) Note("ফাইল পড়ার অনুমতি সরে গেছে, তাই ব্যাকআপ থেমে আছে। অনুমতি দিতে এখানে চাপুন।") { go("setup") }
+        if (s.chatRestore) Note("চ্যাট ফেরত আনা মাঝপথে আছে। চালিয়ে যেতে চাপুন।") { go("restore") }
+        if (s.otherPhone) Note("আগের ফোনের ব্যাকআপ পাওয়া গেছে। এই ফোনে আনতে চাপুন।", Tone.SAFE, onNewPhone)
+        Hero(s, onPause, onRun)
+        LiveRow(s, go)
+        SectionHead("স্টোরেজ", "বিস্তারিত") { go("storage") }
+        StorageCard(s, go)
+        SectionHead("দ্রুত কাজ", "সব দেখুন") { go("more") }
+        Quick(go)
+        SectionHead("Telegram-এ যা আছে")
+        TypesCard(s.types, go)
+    }
+}
+
+@Composable
+private fun Hero(s: HomeState, onPause: () -> Unit, onRun: () -> Unit) {
+    val done = s.ready && s.all.left == 0 && s.current == null
+    Column(
+        Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(26.dp), ambientColor = BrandRed, spotColor = BrandRed)
+            .clip(RoundedCornerShape(26.dp)).background(BrandRed).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        if (!s.ready) {
+            T("ফোনের সব ফাইল দেখা হচ্ছে", 20, Bold, Color.White)
+            T("প্রথমবার একটু সময় লাগতে পারে।", 14, color = Color.White)
+            Blocks(0f)
+            return@Column
+        }
+        if (done) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    T(if (s.all.total == 0) "এখনো ফাইল নেই" else "সব নিরাপদ", if (s.all.total == 0) 26 else 38, Bold, Color.White, height = 1.3)
+                    T("${nf(s.all.up)}টা ফাইলের কপি আছে", 15, color = Color.White)
+                }
+                Box(Modifier.size(58.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Icon(FbIcons.Tick, null, tint = Safe, modifier = Modifier.size(32.dp))
+                }
+            }
+            Week(s.week)
+            Btn("এখনই ব্যাকআপ", icon = FbIcons.Sync, small = true, colors = Color.White to BrandRed, onClick = onRun)
+            return@Column
+        }
+        val part = if (s.all.total == 0) 0f else s.all.up.toFloat() / s.all.total
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                T(if (s.paused) "ব্যাকআপ থামানো আছে" else if (s.current != null) "ব্যাকআপ চলছে" else "ব্যাকআপ বাকি আছে", 18, Bold, Color.White, height = 1.4)
+                T("${nf(s.all.total)}টার মধ্যে ${nf(s.all.up)}টা উঠেছে", 14, color = Color.White)
+                val line = when {
+                    s.current != null && s.speed > 0 -> "গতি ${gb(s.speed)}/সে, ${eta(s.all.bytesLeft, s.speed)}"
+                    s.current != null -> "উঠছে…"
+                    else -> "${gb(s.all.bytesLeft)} বাকি"
+                }
+                T(line, 14, color = Color.White)
+            }
+            // Rounded down: 100% only when nothing is left.
+            T(BanglaFormat.percent((part * 100).toInt().coerceAtMost(99)), 46, Bold, Color.White, height = 1.1)
+        }
+        Blocks(part)
+        if (!s.paused && s.current == null && s.why != null) T(s.why, 14, Semi, Color.White, height = 1.5)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!s.paused) Btn("সব থামান", Kind.DARKRED, Modifier.weight(1f), FbIcons.Pause, small = true, onClick = onPause)
+            Btn(if (s.paused) "আবার চালান" else "এখনই ব্যাকআপ", modifier = Modifier.weight(1f), icon = FbIcons.Sync, small = true, colors = Color.White to BrandRed, onClick = onRun)
+        }
+    }
+}
+
+fun eta(bytes: Long, speed: Long): String {
+    val min = bytes / speed.coerceAtLeast(1) / 60
+    return when {
+        min < 1 -> BanglaFormat.digits("আর 1 মিনিটের কম")
+        min < 60 -> "আর ${nf(min)} মিনিট"
+        min < 60 * 48 -> "আর ${nf((min + 30) / 60)} ঘণ্টা"
+        else -> "আর ${nf(min / 60 / 24)} দিন"
+    }
+}
+
+@Composable
+private fun Blocks(part: Float) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val on = (part * 25).toInt()
+    repeat(25) { i -> Box(Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(if (i < on) Color.White else BrandRedDark)) }
+}
+
+@Composable
+private fun Week(l: List<DataUsage>) {
+    val days = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
+    val n = days.map { d -> l.firstOrNull { it.date == d.toString() }?.files ?: 0 }
+    val max = n.max().coerceAtLeast(1)
+    val names = listOf("সোম", "মঙ্গল", "বুধ", "বৃহ", "শুক্র", "শনি", "রবি")
+    Row(Modifier.fillMaxWidth().semantics { contentDescription = "গত ৭ দিনে উঠেছে ${nf(n.sum())}টা" }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        days.forEachIndexed { i, d ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                T(nf(n[i]), 12, Semi, Color.White, lines = 1)
+                Box(Modifier.fillMaxWidth().height((4 + 30 * n[i] / max).dp).clip(RoundedCornerShape(5.dp)).background(if (i == 6) Color.White else Color(0xFFE9A3AC)))
+                T(names[d.dayOfWeek.value - 1], 12, Semi, Color.White, lines = 1)
             }
         }
-        val warn = when {
-            !vm.access -> "ফোল্ডার পড়ার অনুমতি নেই, ব্যাকআপ থেমে আছে"
-            problems.isNotEmpty() -> "${BanglaFormat.count(problems.size.toLong())} ফাইল আটকে আছে"
-            vm.lowSpace -> "ফোনে জায়গা কম। বড় ফাইল তুলতে অন্তত ৫০০ MB খালি লাগবে"
-            vm.lastOutcome == "BUDGET_USED" -> "আজকের MB শেষ। Wi-Fi পেলে বাকিটা উঠবে"
-            else -> null
+    }
+}
+
+@Composable
+private fun LiveRow(s: HomeState, go: (String) -> Unit) {
+    val c = LocalFileBoxColors.current
+    val t = s.current
+    if (t == null) {
+        if (s.lastRun != null) RowsCard {
+            RowItem(FbIcons.Clock, Tint.GREEN, "শেষ ব্যাকআপ " + BanglaFormat.ago(s.lastRun), "নতুন কিছু এলে নিজেই উঠবে", last = true, onClick = { go("transfers") })
         }
-        if (warn != null) {
-            shop.fileboxbd.autobackup.core.ui.Note(warn) {
-                when {
-                    !vm.access || vm.lastOutcome == "BUDGET_USED" -> onSettings()
-                    vm.lowSpace && problems.isEmpty() -> onFreeSpace()
-                    else -> onTransfers()
+        return
+    }
+    FbCard(onClick = { go("transfers") }, pad = PaddingValues(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ThumbBox("live:" + t.path, t.name, Modifier.size(52.dp)) { shop.fileboxbd.autobackup.core.media.Thumbs.local(File(t.path)) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row {
+                    T(t.name, 15, Semi, modifier = Modifier.weight(1f), lines = 1)
+                    T(BanglaFormat.percent((t.fraction * 100).toInt()), 15, Semi, c.red)
+                }
+                Bar(t.fraction)
+                T("এখন উঠছে, লাইনে আরও ${nf((s.all.left - 1).coerceAtLeast(0))}টা", 13, color = c.textMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageCard(s: HomeState, go: (String) -> Unit) {
+    val c = LocalFileBoxColors.current
+    val safe = s.all.bytesUp
+    val left = s.all.bytesLeft
+    val apps = (s.space.used - safe - left).coerceAtLeast(0)
+    val grey = Color(0xFF9BA1AD)
+    val empty = if (c.dark) Color(0xFF4A4E58) else Color(0xFFD5D9E0)
+    FbCard(gap = 14, pad = PaddingValues(16.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Column(Modifier.weight(1f)) {
+                Small(FbIcons.Phone, "এই ফোনে", c.red)
+                T(gb(s.space.free) + " খালি", 22, Bold, height = 1.4)
+                T("${gb(s.space.total)}-র ${gb(s.space.used)} ভরা", 13, color = c.textMuted)
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(c.track))
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Small(FbIcons.Cloud, "Telegram-এ", c.green)
+                T(gb(s.types.values.sumOf { it.bytes }), 22, Bold, height = 1.4)
+                T("${nf(s.types.values.sumOf { it.files })}টা ফাইল", 13, color = c.textMuted)
+            }
+        }
+        val parts = listOf(safe to Safe, left to Amber, apps to grey, s.space.free to empty).filter { it.first > 0 }
+        if (parts.isNotEmpty()) Row(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(8.dp)), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            val sum = parts.sumOf { it.first }.toFloat()
+            parts.forEach { (b, col) -> Box(Modifier.weight((b / sum).coerceAtLeast(0.02f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(col)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) { Legend(Safe, "কপি আছে", gb(safe)); Legend(grey, "অ্যাপ ও অন্যান্য", gb(apps)) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) { Legend(Amber, "ওঠেনি", if (left == 0L) "কিছু নেই" else gb(left)); Legend(empty, "খালি", gb(s.space.free)) }
+        }
+        if (s.freeable > 10L * 1024 * 1024) Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Tint.GREEN.back).padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                T("${gb(s.freeable)} খালি করা যায়", 16, Bold, height = 1.4)
+                T("এগুলোর কপি আগেই উঠেছে", 13)
+            }
+            Btn("খালি করুন", Kind.GREEN, Modifier, small = true) { go("storage") }
+        }
+    }
+}
+
+@Composable
+private fun Small(icon: ImageVector, text: String, tint: Color) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+    T(text, 14, Semi, LocalFileBoxColors.current.textMuted)
+}
+
+@Composable
+private fun Legend(color: Color, text: String, value: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+    T(text, 13, modifier = Modifier.weight(1f), lines = 1)
+    T(value, 13, Semi, lines = 1)
+}
+
+private val quick = listOf(
+    listOf(Quad(FbIcons.Up, Tint.RED, "ফাইল তুলুন", "upload"), Quad(FbIcons.Down, Tint.BLUE, "ফেরত আনুন", "newphone"), Quad(FbIcons.Chat, Tint.GREEN, "চ্যাট ব্যাকআপ", "whatsapp"), Quad(FbIcons.Papers, Tint.AMBER, "জরুরি কাগজ", "vault")),
+    listOf(Quad(FbIcons.Pie, Tint.VIOLET, "স্টোরেজ", "storage"), Quad(FbIcons.Apps, Tint.RED, "অ্যাপ ব্যাকআপ", "apps"), Quad(FbIcons.Trash, Tint.GREY, "রিসাইকেল বিন", "bin"), Quad(FbIcons.Bolt, Tint.BLUE, "ফোন পরিষ্কার", "optimize")),
+)
+
+private data class Quad(val icon: ImageVector, val tint: Tint, val text: String, val route: String)
+
+@Composable
+private fun Quick(go: (String) -> Unit) = FbCard(pad = PaddingValues(horizontal = 6.dp, vertical = 14.dp), gap = 12) {
+    quick.forEach { row ->
+        Row {
+            row.forEach { q ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) { go(q.route) }.padding(vertical = 4.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Badge(q.icon, q.tint, 54.dp)
+                    T(q.text, 13, Semi, align = TextAlign.Center, height = 1.35, lines = 2)
                 }
             }
         }
-        live?.let { t ->
-            shop.fileboxbd.autobackup.core.ui.Note(
-                "এখন উঠছে: ${t.name}, ${BanglaFormat.percent((t.fraction * 100).toInt())}",
-                shop.fileboxbd.autobackup.core.ui.Tone.SAFE, onTransfers,
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                if (vm.autoOn) "পরেরটা নিজে নিজে চলবে, ফোন চার্জে আর Wi-Fi-তে থাকলে রাতে বড় ফাইল" else "অটো ব্যাকআপ এখনো চালু হয়নি",
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textMuted,
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = { if (vm.autoOn) vm.runNow() else onSettings() },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (c.dark) Color(0xFFF7F2F2) else Color(0xFF1A1A1A),
-                    contentColor = if (c.dark) Color(0xFF1A1A1A) else Color.White,
-                ),
-            ) {
-                Text(if (vm.autoOn) (if (vm.started) "চলছে" else "এখনই করুন") else "চালু করুন", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        TextButton(onClick = onTransfers) { Text("ট্রান্সফার দেখুন", color = c.textMuted) }
     }
 }
 
 @Composable
-private fun TopRow(onSettings: () -> Unit) {
+private fun TypesCard(types: Map<MediaType, TypeTotal>, go: (String) -> Unit) {
     val c = LocalFileBoxColors.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Image(
-            painter = painterResource(R.drawable.fb_logo),
-            contentDescription = "FileBox",
-            modifier = Modifier.size(36.dp).clip(CircleShape),
-        )
-        Text(
-            "Auto Backup",
-            style = MaterialTheme.typography.titleLarge.copy(fontFamily = Inter, fontWeight = FontWeight.Bold),
-            color = c.text,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.card)
-                .clickable(onClick = onSettings)
-                .semantics { contentDescription = "ডেটা আর সময়ের নিয়ম" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(FbIcons.Tune, contentDescription = null, tint = c.text, modifier = Modifier.size(21.dp))
-        }
-    }
-}
-
-/** Three folders: gallery, WhatsApp, documents. Tap one to see its files (owner, 2 Jan). */
-@Composable
-private fun FolderTiles(counts: Map<Source, Int>, onOpen: (Source) -> Unit) {
-    val c = LocalFileBoxColors.current
-    val tiles = listOf(
-        FbIcons.Image to Source.GALLERY,
-        FbIcons.Chat to Source.WHATSAPP,
-        FbIcons.Doc to Source.DOCUMENT,
+    val rows = listOf(
+        listOf(MediaType.PHOTO, "ছবি", FbIcons.Image, Tint.RED, "gallery?f=1"), listOf(MediaType.VIDEO, "ভিডিও", FbIcons.Film, Tint.BLUE, "gallery?f=2"),
+        listOf(MediaType.AUDIO, "অডিও", FbIcons.Mic, Tint.AMBER, "gallery?f=4"), listOf(MediaType.DOC, "ডকুমেন্ট", FbIcons.Doc, Tint.GREEN, "files?f=1"),
+        listOf(MediaType.OTHER, "অন্যান্য", FbIcons.Box, Tint.GREY, "files?f=4"),
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.forEachIndexed { i, (icon, src) ->
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.card).clickable { onOpen(src) }
-                    .padding(vertical = 16.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(c.folders[minOf(i + 1, 3)]),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(icon, contentDescription = null, tint = if (c.dark) Color.White else BrandRedDark, modifier = Modifier.size(26.dp)) }
-                Text(src.label, style = MaterialTheme.typography.titleSmall, color = c.text, maxLines = 1)
-                Text(BanglaFormat.count((counts[src] ?: 0).toLong()), style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+    val max = types.values.maxOfOrNull { it.bytes }?.coerceAtLeast(1) ?: 1
+    RowsCard {
+        rows.forEachIndexed { i, (type, label, icon, tint, route) ->
+            val t = types[type as MediaType] ?: TypeTotal(0, 0)
+            Column(Modifier.fillMaxWidth().clickable { go(route as String) }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Badge(icon as ImageVector, tint as Tint)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(label as String, 15, Bold)
+                            T("  ${nf(t.files)}টা", 13, color = c.textMuted, modifier = Modifier.weight(1f))
+                            T(gb(t.bytes), 15, Semi)
+                        }
+                        Bar(t.bytes.toFloat() / max, tint.front)
+                    }
+                }
+                if (i < rows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
             }
         }
-    }
-}
-
-/** The red box: is everything safe. */
-@Composable
-private fun StatusBox(title: String, sub: String, note: String) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(BrandRed)
-            .padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier
-                .size(width = 96.dp, height = 20.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(BrandRedDark),
-        )
-        Text(
-            title,
-            style = MaterialTheme.typography.displaySmall,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 14.dp),
-        )
-        Text(sub, style = MaterialTheme.typography.bodyLarge, color = Color.White, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(FbIcons.CheckCircle, contentDescription = null, tint = Color(0xFF006A42), modifier = Modifier.size(24.dp))
-            Text(note, style = MaterialTheme.typography.titleSmall, color = Color(0xFF1A1A1A), modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun HalfCard(title: String, sub: String, action: String, actionColor: Color, modifier: Modifier, onClick: () -> Unit) {
-    val c = LocalFileBoxColors.current
-    Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = c.text)
-        Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
-        Text(action, style = MaterialTheme.typography.labelLarge, color = actionColor, modifier = Modifier.padding(top = 4.dp))
     }
 }

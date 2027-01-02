@@ -11,16 +11,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import shop.fileboxbd.autobackup.core.format.BanglaFormat
+import shop.fileboxbd.autobackup.core.media.MediaType
+import shop.fileboxbd.autobackup.core.media.mediaTypeOf
+import shop.fileboxbd.autobackup.data.Coverage
+import shop.fileboxbd.autobackup.engine.Scheduler
 import shop.fileboxbd.autobackup.telegram.NoSpaceException
 import shop.fileboxbd.autobackup.telegram.TdException
-import shop.fileboxbd.autobackup.whatsapp.Manifest
-import shop.fileboxbd.autobackup.whatsapp.NoBackupException
-import shop.fileboxbd.autobackup.whatsapp.WaApp
-import shop.fileboxbd.autobackup.whatsapp.WaBackupInfo
-import shop.fileboxbd.autobackup.whatsapp.WaDevice
-import shop.fileboxbd.autobackup.whatsapp.WaLayout
-import shop.fileboxbd.autobackup.whatsapp.WaRepo
-import shop.fileboxbd.autobackup.whatsapp.WhatsAppBusyException
+import shop.fileboxbd.autobackup.whatsapp.*
 import java.io.File
 import javax.inject.Inject
 
@@ -28,104 +25,100 @@ data class AppStatus(
     val app: WaApp,
     val installed: Boolean,
     val info: WaBackupInfo?,
-    val pendingMedia: Int,
-    val phone: String?,
+    /** photos, videos, voice, documents */
+    val media: Map<WaKind, Coverage>,
 )
+
+enum class WaKind { PHOTO, VIDEO, VOICE, DOC }
+
+fun waKindOf(rel: String): WaKind = when (mediaTypeOf(rel)) {
+    MediaType.PHOTO -> WaKind.PHOTO
+    MediaType.VIDEO -> WaKind.VIDEO
+    MediaType.AUDIO -> WaKind.VOICE
+    else -> WaKind.DOC
+}
 
 @HiltViewModel
 class WhatsAppViewModel @Inject constructor(
     private val repo: WaRepo,
     private val device: WaDevice,
-    private val machine: shop.fileboxbd.autobackup.whatsapp.RestoreMachine,
-    private val kv: shop.fileboxbd.autobackup.core.kv.KeyValueStore,
+    private val machine: RestoreMachine,
+    private val scheduler: Scheduler,
 ) : ViewModel() {
-    var autoOn by mutableStateOf(false); private set
-    /** "pkg_id" of a restore that was started and not finished. */
-    var ongoingRestore by mutableStateOf<String?>(null); private set
     var apps by mutableStateOf<List<AppStatus>>(emptyList()); private set
-    var access by mutableStateOf(false); private set
+    var loaded by mutableStateOf(false); private set
+    var chosen by mutableStateOf(WaApp.WHATSAPP)
+    var access by mutableStateOf(true); private set
     var snapshots by mutableStateOf<List<Manifest>>(emptyList()); private set
+    var restoring by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     var percent by mutableStateOf<Float?>(null); private set
-    var message by mutableStateOf<String?>(null); private set
+    var message by mutableStateOf<String?>(null)
     var good by mutableStateOf(false); private set
 
-    val allFilesIntent get() = device.allFilesIntent()
+    val now: AppStatus? get() = apps.firstOrNull { it.app == chosen }
+    fun copies(): List<Manifest> = snapshots.filter { it.pkg == chosen.pkg }
 
-    init {
-        refresh()
-    }
+    init { refresh() }
 
     fun refresh() {
         viewModelScope.launch {
-            autoOn = kv.getLong(shop.fileboxbd.autobackup.engine.Scheduler.KEY_AUTO) == 1L &&
-                kv.getLong(shop.fileboxbd.autobackup.engine.Scheduler.KEY_WA_ENABLED) != 0L
             access = device.hasFolderAccess()
             apps = withContext(Dispatchers.IO) {
                 WaApp.entries.map { app ->
                     val root = if (access) WaLayout.findRoot(app, device.storage) else null
-                    AppStatus(
-                        app = app,
-                        installed = device.installed(app),
-                        info = root?.let { WaLayout.info(it) },
-                        pendingMedia = if (access) WaLayout.mediaRoots(app, device.storage).sumOf { repo.pendingMedia(app, it).size } else 0,
-                        phone = repo.phone(app),
-                    )
+                    AppStatus(app, device.installed(app), root?.let { WaLayout.info(it) }, if (access) media(app) else emptyMap())
                 }
             }
-            snapshots = repo.snapshots()
-            ongoingRestore = machine.current()?.snapshotKey
+            snapshots = withContext(Dispatchers.IO) { repo.snapshots() }
+            if (!loaded) {
+                // Show the app that is really used here.
+                apps.firstOrNull { it.installed && it.info?.newest != null }?.let { chosen = it.app }
+                    ?: apps.firstOrNull { it.installed }?.let { chosen = it.app }
+                    ?: snapshots.firstOrNull()?.let { s -> WaApp.of(s.pkg)?.let { chosen = it } }
+            }
+            restoring = machine.current() != null
+            loaded = true
         }
     }
 
-    fun savePhone(app: WaApp, phone: String) {
-        viewModelScope.launch {
-            repo.savePhone(app, phone.trim())
-            refresh()
+    private fun media(app: WaApp): Map<WaKind, Coverage> {
+        val out = HashMap<WaKind, Coverage>()
+        for (root in WaLayout.mediaRoots(app, device.storage)) {
+            val left = repo.pendingMedia(app, root).map { it.rel }.toSet()
+            for (f in WaLayout.mediaFiles(root)) {
+                val up = f.rel !in left
+                out.merge(waKindOf(f.rel), Coverage(1, if (up) 1 else 0, if (up) f.size else 0, if (up) 0 else f.size)) { a, b -> a + b }
+            }
         }
+        return out
     }
 
-    fun takeSnapshot(app: WaApp) = act {
-        val root = rootOf(app)
-        val m = repo.takeSnapshot(app, root, ::show)
+    fun takeCopy() = act {
+        val root = withContext(Dispatchers.IO) { WaLayout.findRoot(chosen, device.storage) } ?: throw NoBackupException()
+        val m = repo.takeSnapshot(chosen, root, ::show)
         good = true
-        message = "চ্যাটের কপি উঠেছে: ${BanglaFormat.count(m.files.size.toLong())} ফাইল, ${BanglaFormat.size(m.totalSize)}। এখন যাচাই করে নিন।"
+        message = "চ্যাটের নতুন কপি উঠেছে, ${BanglaFormat.size(m.totalSize)}।"
     }
 
-    fun verify(m: Manifest) = act {
-        val ok = repo.verify(m, ::show)
-        good = ok
-        message = if (ok) "যাচাই হয়েছে। নামিয়ে দেখা হয়েছে, প্রতিটা ফাইল হুবহু মিলেছে।"
-        else "যাচাইয়ে কিছু ফাইল মেলেনি। আবার চ্যাটের কপি নিন।"
+    fun sendMedia() {
+        scheduler.runNow()
+        good = true
+        message = "বাকি ছবি-ভিডিও উঠতে শুরু করছে। অ্যাপ বন্ধ করলেও চলবে।"
     }
 
-    fun deleteSnapshot(m: Manifest) = act {
+    fun deleteCopy(m: Manifest) = act {
         repo.deleteSnapshot(m)
         good = true
-        message = BanglaFormat.dateTime(m.takenAt) + "-এর চ্যাটের কপি মুছে ফেলা হয়েছে।"
+        message = BanglaFormat.date(m.takenAt) + "-এর চ্যাটের কপি মুছে ফেলা হয়েছে।"
     }
 
-    fun uploadMedia(app: WaApp) = act {
-        val roots = WaLayout.mediaRoots(app, device.storage)
-        val n = roots.sumOf { repo.uploadMedia(app, it, onStatus = ::show) }
-        val left = withContext(Dispatchers.IO) { roots.sumOf { repo.pendingMedia(app, it).size } }
-        good = left == 0
-        message = when {
-            n == 0 -> "সব মিডিয়া আগেই উঠে আছে।"
-            left == 0 -> "${BanglaFormat.count(n.toLong())} মিডিয়া ফাইল উঠেছে।"
-            else -> "${BanglaFormat.count((n - left).toLong())} উঠেছে, ${BanglaFormat.count(left.toLong())} বাকি। বাকিগুলো নিজে নিজে আবার চেষ্টা হবে।"
-        }
-    }
-
-    fun syncFromTelegram() = act {
+    fun findInTelegram() = act {
         val n = repo.syncFromTelegram(::show)
         good = true
-        message = "Telegram থেকে ${BanglaFormat.count(n.toLong())} চ্যাটের কপির খোঁজ পাওয়া গেছে।"
+        message = if (n == 0) "Telegram-এ এখনো কোনো চ্যাটের কপি নেই।" else "${BanglaFormat.count(n.toLong())} চ্যাটের কপি পাওয়া গেছে।"
     }
-
-    private fun rootOf(app: WaApp): File =
-        WaLayout.findRoot(app, device.storage) ?: throw NoBackupException()
 
     private fun show(text: String, p: Float?) {
         status = text
@@ -152,12 +145,12 @@ class WhatsAppViewModel @Inject constructor(
             }
         }
     }
+}
 
-    private fun explain(e: Exception): String = when (e) {
-        is NoBackupException -> "WhatsApp এখনো চ্যাটের কপি বানায়নি। WhatsApp-এর Settings > Chats > Chat backup-এ গিয়ে একবার Back up চাপুন।"
-        is WhatsAppBusyException -> "WhatsApp এখনো চ্যাটের কপি লিখছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
-        is NoSpaceException -> "ফোনে জায়গা কম। অন্তত ${BanglaFormat.size(e.neededBytes)} খালি লাগবে।"
-        is TdException -> if (e.code == 429) "Telegram একটু থামতে বলেছে, নিজেই আবার চেষ্টা করুন একটু পরে।" else "Telegram-এ সমস্যা: " + e.message
-        else -> "সমস্যা হয়েছে: " + (e.message ?: e.javaClass.simpleName)
-    }
+fun explain(e: Exception): String = when (e) {
+    is NoBackupException -> "WhatsApp এখনো চ্যাটের কপি বানায়নি। WhatsApp-এর Settings > Chats > Chat backup-এ গিয়ে একবার Back up চাপুন।"
+    is WhatsAppBusyException -> "WhatsApp এখনো চ্যাটের কপি লিখছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
+    is NoSpaceException -> "ফোনে জায়গা কম। অন্তত ${BanglaFormat.size(e.neededBytes)} খালি লাগবে।"
+    is TdException -> if (e.code == 429) "Telegram একটু থামতে বলেছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।" else "Telegram-এ পৌঁছানো গেল না। নেট দেখে আবার চেষ্টা করুন।"
+    else -> "কাজটা শেষ হয়নি। নেট দেখে আবার চেষ্টা করুন।"
 }

@@ -3,6 +3,7 @@
     <external-path name="restored" path="Download/FileBox Restore/" />
     <!-- Backed up files still on the phone, opened in another app when the person asks. -->
     <external-path name="phone" path="." />
+    <external-path name="app-files" path="Android/media/" />
     <cache-path name="docs" path="doc-view/" />
     <cache-path name="papers" path="papers-view/" />
 </paths>

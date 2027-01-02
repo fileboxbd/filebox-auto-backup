@@ -37,6 +37,7 @@ class LoginViewModel @Inject constructor(private val auth: AuthRepo) : ViewModel
     }
 
     fun submitCode(code: String) = act { auth.sendCode(code.filter { it.isDigit() }) }
+    fun resend() = act { auth.resendCode() }
     fun submitPassword(pw: String) = act { auth.sendPassword(pw) }
     fun submitEmail(email: String) = act { auth.sendEmail(email.trim()) }
     fun submitEmailCode(code: String) = act { auth.sendEmailCode(code.trim()) }

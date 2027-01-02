@@ -26,6 +26,7 @@ import javax.inject.Singleton
 class Scheduler @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val kv: KeyValueStore,
+    private val folders: shop.fileboxbd.autobackup.data.db.FolderDao,
 ) {
     private val wm get() = WorkManager.getInstance(ctx)
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -61,6 +62,21 @@ class Scheduler @Inject constructor(
         wm.enqueueUniquePeriodicWork(
             "vault-reminder", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<VaultReminderWorker>(24, TimeUnit.HOURS).build(),
+        )
+    }
+
+    /** Starts a run at the next time any folder asked for. Set again after every run. */
+    suspend fun timed() {
+        val now = System.currentTimeMillis()
+        val next = folders.all().filter { it.enabled }.mapNotNull { Schedules.nextStart(it.schedule, it.lastRun, now) }.minOrNull()
+        if (next == null || !isOn()) {
+            wm.cancelUniqueWork("timed")
+            return
+        }
+        wm.enqueueUniqueWork(
+            "timed", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<BackupWorker>().setConstraints(online).addTag(TAG_TIMED)
+                .setInitialDelay(next - now, TimeUnit.MILLISECONDS).build(),
         )
     }
 
@@ -199,6 +215,7 @@ class Scheduler @Inject constructor(
         const val KEY_AUTO = "auto_backup_on"
         const val KEY_WA_ENABLED = "wa_auto_chat"
         const val KEY_WA_MEDIA = "wa_auto_media"
+        const val TAG_TIMED = "timed"
         const val TAG_MEDIA_TRIGGER = "media-trigger"
         const val KEY_FIRST = "first_phase"
         const val KEY_NIGHT_CHARGING = "night_needs_charging"

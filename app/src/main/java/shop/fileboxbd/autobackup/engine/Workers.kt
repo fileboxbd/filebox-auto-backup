@@ -46,11 +46,18 @@ class BackupWorker @AssistedInject constructor(
     private val device: WaDevice,
     private val wa: WaRepo,
     private val budget: DataBudget,
+    private val meta: shop.fileboxbd.autobackup.data.index.MetaSync,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "ফাইল Telegram-এ উঠছে")
 
     override suspend fun doWork(): Result {
         val long = inputData.getBoolean(Scheduler.KEY_LONG, false)
+        // "সব থামান" holds until the person starts again, also after the phone was off.
+        if (kv.getLong(KEY_PAUSED) == 1L) {
+            Progress.setPaused(true)
+            if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia()
+            return Result.success()
+        }
         // Battery under 20 % and not charging: stop and wait (screen 03).
         if (device.batteryPercent() in 0..19 && !device.charging()) {
             kv.putString(KEY_LAST_OUTCOME, "LOW_BATTERY")
@@ -63,6 +70,7 @@ class BackupWorker @AssistedInject constructor(
         val outcome = runner.run(end)
         if (outcome == RunOutcome.BUSY) {
             if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia()
+            if (tags.contains(Scheduler.TAG_TIMED)) scheduler.timed()
             return Result.success()
         }
         kv.putString(KEY_LAST_OUTCOME, outcome.name)
@@ -73,7 +81,7 @@ class BackupWorker @AssistedInject constructor(
         // WhatsApp's photos, videos and voice go up with the phone's own files, not only at night.
         var waLeft = false
         var waLater = false
-        if (outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.CONNECTING && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
+        if (!Progress.paused.value && outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.CONNECTING && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
             val metered = device.onMeteredNetwork()
             if (!metered || budget.mobileOn()) {
                 for (app in WaApp.entries) {
@@ -91,6 +99,8 @@ class BackupWorker @AssistedInject constructor(
             }
         }
         if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia() // trigger must be set again after each run
+        runCatching { scheduler.timed() }
+        runCatching { meta.pushIfNeeded() }
         if (outcome == RunOutcome.MORE || waLeft || tries in 1L..5L) scheduler.continueSoon(long)
         else if (waLater || outcome == RunOutcome.FLOOD_WAIT || outcome == RunOutcome.RETRY_LATER) scheduler.continueSoon(long, 20 * 60)
         return Result.success()
@@ -105,6 +115,7 @@ class BackupWorker @AssistedInject constructor(
     }
 
     companion object {
+        const val KEY_PAUSED = "paused"
         const val KEY_LAST_OUTCOME = "last_outcome"
         private const val KEY_CONNECT_TRIES = "connect_tries"
         private const val KEY_LOGOUT_ALERT = "logout_last_alert"
@@ -127,13 +138,12 @@ class WhatsAppNightWorker @AssistedInject constructor(
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground(notifier, "WhatsApp চ্যাটের কপি উঠছে")
 
     override suspend fun doWork(): Result {
-        if (!device.hasFolderAccess() || kv.getLong(Scheduler.KEY_WA_ENABLED) == 0L) return Result.success()
+        if (!device.hasFolderAccess() || kv.getLong(Scheduler.KEY_WA_ENABLED) == 0L || kv.getLong(BackupWorker.KEY_PAUSED) == 1L) return Result.success()
         runCatching { setForeground(getForegroundInfo()) }
         notConnected(td)?.let { return it }
         val metered = device.onMeteredNetwork()
         for (app in WaApp.entries) {
             val root = WaLayout.findRoot(app, device.storage) ?: continue
-            if (repo.phone(app).isNullOrBlank()) continue // not set up for this app
             val info = WaLayout.info(root)
             val newest = info.newest ?: continue
             if (System.currentTimeMillis() - newest.mtime > 48L * 3600 * 1000) {
@@ -171,11 +181,15 @@ class WatchdogWorker @AssistedInject constructor(
     private val kv: KeyValueStore,
     private val device: WaDevice,
     private val scheduler: Scheduler,
+    private val td: TdClient,
+    private val bin: shop.fileboxbd.autobackup.restore.Bin,
 ) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         scheduler.ensureNight() // safety net if a night job was lost
+        if (td.awaitReady() == TdReady.READY) runCatching { bin.purgeOld() }
+        if (kv.getLong(KEY_NO_ALERTS) == 1L || kv.getLong(BackupWorker.KEY_PAUSED) == 1L) return Result.success()
         val last = runner.lastRun() ?: return Result.success()
-        if (System.currentTimeMillis() - last < 24L * 3600 * 1000) return Result.success()
+        if (System.currentTimeMillis() - last < 48L * 3600 * 1000) return Result.success()
         val today = DataBudget.today()
         if (kv.getString(KEY_LAST_ALERT) == today) return Result.success()
         val reason = when {
@@ -185,13 +199,14 @@ class WatchdogWorker @AssistedInject constructor(
             kv.getString(BackupWorker.KEY_LAST_OUTCOME) == RunOutcome.BUDGET_USED.name -> "আজকের মোবাইল ডেটার সীমা শেষ।"
             else -> "ব্যাটারি সেভার হয়তো আটকেছে। অ্যাপের ব্যাটারি গাইড দেখুন।"
         }
-        notifier.alert(Notifier.ID_WATCHDOG, "২৪ ঘণ্টা ব্যাকআপ হয়নি", reason)
+        notifier.alert(Notifier.ID_WATCHDOG, "২ দিন ব্যাকআপ হয়নি", reason)
         kv.putString(KEY_LAST_ALERT, today)
         return Result.success()
     }
 
-    private companion object {
-        const val KEY_LAST_ALERT = "watchdog_last_alert"
+    companion object {
+        const val KEY_NO_ALERTS = "stuck_alerts_off"
+        private const val KEY_LAST_ALERT = "watchdog_last_alert"
     }
 }
 

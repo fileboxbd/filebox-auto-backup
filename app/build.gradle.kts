@@ -24,12 +24,15 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "shop.fileboxbd.autobackup"
+        applicationId = "shop.fileboxbd.backup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.1.1"
+        versionCode = 20
+        versionName = "2.0.0"
         buildConfigField("int", "TG_API_ID", secret("TG_API_ID") ?: "0")
+        buildConfigField("String", "LICENSE_URL", "\"" + (secret("LICENSE_URL") ?: "") + "\"")
+        buildConfigField("boolean", "TEST_DC", if (project.hasProperty("testDc")) "true" else "false")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "TG_API_HASH", "\"" + (secret("TG_API_HASH") ?: "") + "\"")
     }
 
@@ -111,7 +114,13 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext)
+    androidTestImplementation(libs.test.uiautomator)
 }

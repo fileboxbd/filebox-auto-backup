@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 private val LightScheme = lightColorScheme(
     primary = BrandRed,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFBE6E9),
+    primaryContainer = Color(0xFFFBE3E6),
     onPrimaryContainer = BrandRedDark,
     secondary = Safe,
     onSecondary = Color.White,
@@ -24,13 +24,15 @@ private val LightScheme = lightColorScheme(
     onSurface = LightFileBoxColors.text,
     surfaceVariant = LightFileBoxColors.background,
     onSurfaceVariant = LightFileBoxColors.textMuted,
+    surfaceContainerHigh = Color.White,
+    surfaceContainer = Color.White,
     error = BrandRedDark,
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = BrandRed,
+    primary = Color(0xFFD8203A),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF6B3A42),
+    primaryContainer = Color(0xFF4A1820),
     onPrimaryContainer = Color(0xFFF7F2F2),
     secondary = Color(0xFF7FD3A8),
     onSecondary = Color(0xFF00391F),
@@ -40,18 +42,20 @@ private val DarkScheme = darkColorScheme(
     onSurface = DarkFileBoxColors.text,
     surfaceVariant = DarkFileBoxColors.card,
     onSurfaceVariant = DarkFileBoxColors.textMuted,
+    surfaceContainerHigh = DarkFileBoxColors.card,
+    surfaceContainer = DarkFileBoxColors.card,
     error = Color(0xFFFFB3B8),
 )
 
 val FileBoxShapes = Shapes(
-    small = RoundedCornerShape(14.dp),  // buttons
-    medium = RoundedCornerShape(18.dp), // cards
-    large = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(15.dp),  // buttons
+    medium = RoundedCornerShape(20.dp), // cards
+    large = RoundedCornerShape(24.dp),
 )
 
 /** Own theme, no dynamic colour. Follows the phone's dark mode setting. */
 @Composable
-fun FileBoxTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun FileBoxTheme(dark: Boolean = shop.fileboxbd.autobackup.core.AppPrefs.isDark(isSystemInDarkTheme()), content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalFileBoxColors provides if (dark) DarkFileBoxColors else LightFileBoxColors) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,

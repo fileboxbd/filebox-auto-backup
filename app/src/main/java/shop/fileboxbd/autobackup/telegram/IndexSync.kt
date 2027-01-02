@@ -29,6 +29,7 @@ class IndexSync @Inject constructor(
     private val files: FileDao,
     private val remote: RemoteDao,
     private val kv: KeyValueStore,
+    private val meta: shop.fileboxbd.autobackup.data.index.MetaSync,
 ) {
     private val lock = Mutex()
     private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -54,6 +55,7 @@ class IndexSync @Inject constructor(
                 val ordered = parts.sortedBy { it.caption.part }.distinctBy { it.caption.part }
                 n += upsert(first, chatId, ordered.map { it.messageId }, now)
             }
+            runCatching { meta.pull(items.filter { it.caption.kind == "index" }, chatId) }
             val re = reconnect()
             kv.putLong(KEY_LAST, now)
             SyncResult(items.size, n, re)
@@ -61,7 +63,13 @@ class IndexSync @Inject constructor(
 
     /** Lists [cap]'s path too when its content is already in the group (the same photo in two folders). */
     suspend fun recordIfMissing(cap: Caption, chatId: Long, messageIds: List<Long>) {
-        if (messageIds.isNotEmpty() && remoteFiles.atPath(cap.sha256, cap.path) == null) record(cap, chatId, messageIds)
+        if (messageIds.isNotEmpty() && remoteFiles.atPath(cap.sha256, cap.path) == null && cap.kind != "index") record(cap, chatId, messageIds)
+    }
+
+    /** Puts a fresh upload into the Telegram folder its backup was set to. */
+    suspend fun place(sha: String, path: String, folder: String) {
+        if (folder.isEmpty()) return
+        remoteFiles.atPath(sha, path)?.takeIf { it.folderId == null }?.let { remoteFiles.setFolder(listOf(it.id), folder) }
     }
 
     /** Called right after an upload so the files screen sees it without a full scan. */
@@ -80,7 +88,7 @@ class IndexSync @Inject constructor(
             remoteFiles.insert(row)
             1
         } else {
-            remoteFiles.update(row.copy(id = old.id))
+            remoteFiles.update(row.copy(id = old.id, star = old.star, folderId = old.folderId, trashedAt = old.trashedAt))
             0
         }
     }

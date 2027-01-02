@@ -3,44 +3,16 @@ package shop.fileboxbd.autobackup.feature.login
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -48,240 +20,119 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import org.drinkless.tdlib.TdApi
-import shop.fileboxbd.autobackup.R
+import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.core.theme.BrandRed
-import shop.fileboxbd.autobackup.core.theme.BrandRedDark
-import shop.fileboxbd.autobackup.core.theme.Inter
 import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
-import shop.fileboxbd.autobackup.core.theme.Safe
+import shop.fileboxbd.autobackup.core.theme.Tint
+import shop.fileboxbd.autobackup.core.ui.*
+import shop.fileboxbd.autobackup.feature.start.StartHead
+import shop.fileboxbd.autobackup.feature.start.StartPage
 
+/** Telegram number, then the code (and the two-step password when there is one). */
 @Composable
-fun LoginScreen(vm: LoginViewModel = hiltViewModel()) {
-    val c = LocalFileBoxColors.current
+fun LoginScreen(of: Int, vm: LoginViewModel = hiltViewModel()) {
     val state by vm.state.collectAsState()
     val setupError by vm.setupError.collectAsState()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(c.background)
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Image(painterResource(R.drawable.fb_logo), "FileBox", Modifier.size(36.dp).clip(CircleShape))
-            Text("Auto Backup", style = MaterialTheme.typography.titleLarge.copy(fontFamily = Inter), color = c.text)
-        }
-        MiniBox()
-        val s = state
+    val s = state
+    val phoneStep = vm.changingNumber || s is TdApi.AuthorizationStateWaitPhoneNumber || s is TdApi.AuthorizationStateWaitOtherDeviceConfirmation
+    StartPage(if (phoneStep || s == null) of - 2 else of - 1, of) {
         when {
-            setupError == "NO_API_ID" -> Notice(
-                "এই APK-তে Telegram-এর api_id বসানো হয়নি",
-                "GitHub-এর Secrets-এ TG_API_ID আর TG_API_HASH বসিয়ে আবার বিল্ড করতে হবে।",
-            )
+            setupError == "NO_API_ID" -> Note("এই APK-তে Telegram-এর api_id বসানো হয়নি। GitHub-এর Secrets-এ TG_API_ID আর TG_API_HASH বসিয়ে আবার বিল্ড করতে হবে।")
             setupError != null && !shop.fileboxbd.autobackup.telegram.needsLogin(s) -> {
-                Notice(
-                    "Telegram-এর সংযোগ খোলা যাচ্ছে না",
-                    "আগে অ্যাপটা বন্ধ করে আবার খুলে দেখুন। তাতেও না হলে নিচের বোতাম চেপে আবার লগইন করুন। Telegram-এ রাখা ব্যাকআপ যেমন আছে তেমনই থাকবে।",
-                )
-                TextButton(onClick = { vm.startOver() }) { Text("আবার লগইন করুন", color = BrandRed) }
+                StartHead("Telegram-এর সংযোগ খোলা যাচ্ছে না", "আগে অ্যাপটা বন্ধ করে আবার খুলে দেখুন। তাতেও না হলে নিচের বোতাম চেপে আবার ঢুকুন। Telegram-এ রাখা ব্যাকআপ যেমন আছে তেমনই থাকবে।")
+                Btn("আবার ঢুকুন") { vm.startOver() }
             }
-            s == null || s is TdApi.AuthorizationStateWaitTdlibParameters ||
-                s is TdApi.AuthorizationStateLoggingOut || s is TdApi.AuthorizationStateClosing ||
-                s is TdApi.AuthorizationStateClosed || s is TdApi.AuthorizationStateReady -> Loading()
+            s == null || s is TdApi.AuthorizationStateWaitTdlibParameters || s is TdApi.AuthorizationStateLoggingOut ||
+                s is TdApi.AuthorizationStateClosing || s is TdApi.AuthorizationStateClosed || s is TdApi.AuthorizationStateReady ->
+                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BrandRed) }
             vm.changingNumber || s is TdApi.AuthorizationStateWaitPhoneNumber -> PhoneStep(vm)
             s is TdApi.AuthorizationStateWaitCode -> CodeStep(vm, s)
             s is TdApi.AuthorizationStateWaitPassword -> PasswordStep(vm, s)
-            s is TdApi.AuthorizationStateWaitEmailAddress -> TextStep(
-                vm, "Telegram একটা ইমেইল ঠিকানা চাইছে", "এই ঠিকানায় একটা কোড যাবে।",
-                "ইমেইল", KeyboardType.Email, "পাঠান",
-            ) { vm.submitEmail(it) }
-            s is TdApi.AuthorizationStateWaitEmailCode -> TextStep(
-                vm, "ইমেইলে আসা কোড দিন", "Telegram আপনার ইমেইলে একটা কোড পাঠিয়েছে।",
-                "কোড", KeyboardType.Number, "যাচাই করুন",
-            ) { vm.submitEmailCode(it) }
+            s is TdApi.AuthorizationStateWaitEmailAddress -> TextStep(vm, "একটা ইমেইল ঠিকানা দিন", "Telegram এই ঠিকানায় একটা কোড পাঠাবে।", "ইমেইল", "you@example.com", KeyboardType.Email, "পাঠান") { vm.submitEmail(it) }
+            s is TdApi.AuthorizationStateWaitEmailCode -> TextStep(vm, "ইমেইলে আসা কোড দিন", "Telegram আপনার ইমেইলে একটা কোড পাঠিয়েছে।", "কোড", "123456", KeyboardType.Number, "ঢুকুন") { vm.submitEmailCode(it) }
             s is TdApi.AuthorizationStateWaitOtherDeviceConfirmation -> QrStep(vm, s.link)
             s is TdApi.AuthorizationStateWaitRegistration -> {
-                Notice("এই নম্বরে Telegram অ্যাকাউন্ট নেই", "আগে Telegram অ্যাপে এই নম্বর দিয়ে অ্যাকাউন্ট খুলুন, তারপর এখানে লগইন করুন।")
-                TextButton(onClick = { vm.changingNumber = true }) { Text("অন্য নম্বর দিন", color = BrandRed) }
+                StartHead("এই নম্বরে Telegram অ্যাকাউন্ট নেই", "আগে Telegram অ্যাপে এই নম্বর দিয়ে অ্যাকাউন্ট খুলুন, তারপর এখানে ঢুকুন।")
+                Btn("অন্য নম্বর দিন") { vm.changingNumber = true }
             }
             else -> {
-                Notice("Telegram এখানে লগইন করতে দিচ্ছে না", "Telegram অ্যাপে একবার লগইন করে আবার চেষ্টা করুন।")
-                TextButton(onClick = { vm.changingNumber = true }) { Text("অন্য নম্বর দিন", color = BrandRed) }
+                StartHead("Telegram এখানে ঢুকতে দিচ্ছে না", "Telegram অ্যাপে একবার ঢুকে আবার চেষ্টা করুন।")
+                Btn("অন্য নম্বর দিন") { vm.changingNumber = true }
             }
         }
-        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 4.dp).size(14.dp).clip(RoundedCornerShape(4.dp)).background(Safe))
-            Text(
-                "নম্বর, কোড আর ফাইল আপনার ফোন থেকে সরাসরি Telegram-এ যায়। FileBox-এর কাছে আসে না।",
-                style = MaterialTheme.typography.bodyMedium, color = c.text,
-            )
-        }
+        vm.error?.let { Note(it) }
         // Must always be on the login screen (section 6).
-        Text(
-            "এই অ্যাপ Telegram API ব্যবহার করে। এটি Telegram-এর অফিসিয়াল অ্যাপ নয়।",
-            style = MaterialTheme.typography.bodySmall, color = c.textMuted,
-        )
+        T("এই অ্যাপ Telegram API ব্যবহার করে। এটি Telegram-এর অফিসিয়াল অ্যাপ নয়।", 13, color = LocalFileBoxColors.current.textMuted)
     }
 }
 
 @Composable
-private fun MiniBox() {
-    val c = LocalFileBoxColors.current
-    Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.BottomCenter) {
-        Box(Modifier.padding(bottom = 70.dp).fillMaxWidth(0.62f).height(60.dp).clip(RoundedCornerShape(14.dp)).background(c.folders[1]))
-        Box(Modifier.padding(bottom = 45.dp).fillMaxWidth(0.68f).height(60.dp).clip(RoundedCornerShape(14.dp)).background(c.folders[2]))
-        Column(
-            Modifier.fillMaxWidth(0.72f).height(100.dp).clip(RoundedCornerShape(10.dp, 10.dp, 20.dp, 20.dp)).background(BrandRed).padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.size(70.dp, 12.dp).clip(RoundedCornerShape(6.dp)).background(BrandRedDark))
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.size(110.dp, 34.dp).clip(RoundedCornerShape(8.dp)).background(Color.White))
-        }
-    }
-}
-
-@Composable
-private fun Title(title: String, sub: String) {
-    val c = LocalFileBoxColors.current
-    Text(title, style = MaterialTheme.typography.headlineMedium, color = c.text)
-    Text(sub, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
-}
-
-@Composable
-private fun PrimaryButton(text: String, busy: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled && !busy,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = BrandRed, contentColor = Color.White),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-        else Text(text, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun PhoneStep(vm: LoginViewModel) {
-    val c = LocalFileBoxColors.current
+private fun ColumnScope.PhoneStep(vm: LoginViewModel) {
     var phone by rememberSaveable { mutableStateOf("") }
-    Title("আপনার Telegram-ই হবে আপনার ফাইলের বাক্স", "যে নম্বরে Telegram আছে, সেটা দিন। কোড আসবে Telegram অ্যাপে।")
-    Text("ফোন নম্বর", style = MaterialTheme.typography.titleSmall, color = c.text)
-    OutlinedTextField(
-        value = phone,
-        onValueChange = { v -> phone = v.filter { it.isDigit() || it == ' ' }.take(14); vm.clearError() },
-        prefix = { Text("+880  ", fontFamily = Inter, color = c.text) },
-        placeholder = { Text("1XXX XXXXXX") },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    PrimaryButton("কোড পাঠান", vm.busy, enabled = phone.count { it.isDigit() } >= 10) { vm.submitPhone(phone) }
-    Button(
-        onClick = { vm.useQr() },
-        enabled = !vm.busy,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = c.folders[1], contentColor = c.text),
-    ) { Text("অন্য ফোনের Telegram দিয়ে QR স্ক্যান করুন", style = MaterialTheme.typography.titleSmall) }
+    Badge(FbIcons.Plane, Tint.BLUE, 64.dp)
+    StartHead("আপনার Telegram-ই আপনার ক্লাউড", "যে নম্বরে Telegram চালান, সেটা দিন। ফাইল আপনার নিজের অ্যাকাউন্টেই থাকবে।")
+    Field("Telegram নম্বর", phone, "1XXX XXXXXX", prefix = "+880", keyboard = KeyboardType.Phone) { v ->
+        phone = v.filter { it.isDigit() || it == ' ' || it == '+' }.take(18)
+        vm.clearError()
+    }
+    Btn(if (vm.busy) "পাঠানো হচ্ছে…" else "কোড পাঠান", enabled = !vm.busy && phone.count { it.isDigit() } >= 10) { vm.submitPhone(phone) }
+    SmallLine(FbIcons.Shield, "নম্বর আর কোড সরাসরি Telegram-এ যায়। FileBox আপনার মেসেজ বা পাসওয়ার্ড দেখে না।")
+    Btn("অন্য ফোনের Telegram দিয়ে QR স্ক্যান", Kind.WHITE, small = true, enabled = !vm.busy) { vm.changingNumber = false; vm.useQr() }
+    T("নতুন ফোন হলেও আগের নম্বর দিয়েই ঢুকুন, আগের ব্যাকআপ নিজে থেকেই পাওয়া যাবে।", 14, color = LocalFileBoxColors.current.textMuted, height = 1.5)
 }
 
 @Composable
-private fun CodeStep(vm: LoginViewModel, s: TdApi.AuthorizationStateWaitCode) {
+private fun ColumnScope.CodeStep(vm: LoginViewModel, s: TdApi.AuthorizationStateWaitCode) {
     var code by rememberSaveable { mutableStateOf("") }
-    val where = when (s.codeInfo.type) {
-        is TdApi.AuthenticationCodeTypeTelegramMessage -> "Telegram অ্যাপে"
-        is TdApi.AuthenticationCodeTypeSms -> "SMS-এ"
-        else -> "আপনার ফোনে"
+    val inApp = s.codeInfo.type is TdApi.AuthenticationCodeTypeTelegramMessage
+    Badge(FbIcons.Chat, Tint.BLUE, 64.dp)
+    StartHead("কোডটা লিখুন", "+${s.codeInfo.phoneNumber.trimStart('+')} নম্বরের " + if (inApp) "Telegram অ্যাপের ভেতরে কোড গেছে।" else if (s.codeInfo.type is TdApi.AuthenticationCodeTypeSms) "SMS-এ কোড গেছে।" else "জন্য কোড গেছে।")
+    if (inApp) Note("SMS-এ খুঁজবেন না। Telegram অ্যাপ খুলে \"Telegram\" নামের চ্যাটে দেখুন।")
+    Field("কোড", code, "• • • • •", keyboard = KeyboardType.Number) { v -> code = v.filter { it.isDigit() }.take(8); vm.clearError() }
+    Btn(if (vm.busy) "মিলিয়ে দেখা হচ্ছে…" else "ঢুকুন", enabled = !vm.busy && code.length >= 4) { vm.submitCode(code) }
+    var wait by remember(s) { mutableIntStateOf(s.codeInfo.timeout.coerceIn(30, 120)) }
+    LaunchedEffect(s) { while (wait > 0) { kotlinx.coroutines.delay(1000); wait-- } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LinkText("নম্বর ভুল হয়েছে?") { vm.changingNumber = true }
+        Spacer(Modifier.weight(1f))
+        if (wait > 0) T("${BanglaFormat.number(wait.toLong())} সেকেন্ড পর আবার", 14, color = LocalFileBoxColors.current.textMuted)
+        else LinkText("আবার পাঠান") { vm.resend() }
     }
-    Title("কোড দিন", "${s.codeInfo.phoneNumber} নম্বরের কোড এসেছে $where।")
-    OutlinedTextField(
-        value = code, onValueChange = { code = it.take(8); vm.clearError() }, singleLine = true,
-        label = { Text("কোড") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    PrimaryButton("যাচাই করুন", vm.busy, enabled = code.length >= 4) { vm.submitCode(code) }
-    TextButton(onClick = { vm.changingNumber = true }) { Text("নম্বর বদলান", color = BrandRed) }
 }
 
 @Composable
-private fun PasswordStep(vm: LoginViewModel, s: TdApi.AuthorizationStateWaitPassword) {
+private fun ColumnScope.PasswordStep(vm: LoginViewModel, s: TdApi.AuthorizationStateWaitPassword) {
     var pw by rememberSaveable { mutableStateOf("") }
-    val hint = if (s.passwordHint.isNullOrBlank()) "" else " ইঙ্গিত: ${s.passwordHint}"
-    Title("টু-স্টেপ পাসওয়ার্ড দিন", "আপনার Telegram-এ টু-স্টেপ পাসওয়ার্ড চালু আছে।$hint")
-    OutlinedTextField(
-        value = pw, onValueChange = { pw = it; vm.clearError() }, singleLine = true,
-        label = { Text("পাসওয়ার্ড") }, visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    PrimaryButton("লগইন করুন", vm.busy, enabled = pw.isNotEmpty()) { vm.submitPassword(pw) }
-    TextButton(onClick = { vm.changingNumber = true }) { Text("নম্বর বদলান", color = BrandRed) }
+    Badge(FbIcons.Lock, Tint.BLUE, 64.dp)
+    StartHead("টু-স্টেপ পাসওয়ার্ড দিন", "আপনার Telegram-এ এই পাসওয়ার্ড চালু আছে।" + if (s.passwordHint.isNullOrBlank()) "" else " ইঙ্গিত: ${s.passwordHint}")
+    Field("পাসওয়ার্ড", pw, "", keyboard = KeyboardType.Password, hide = PasswordVisualTransformation()) { pw = it; vm.clearError() }
+    Btn(if (vm.busy) "মিলিয়ে দেখা হচ্ছে…" else "ঢুকুন", enabled = !vm.busy && pw.isNotEmpty()) { vm.submitPassword(pw) }
+    LinkText("অন্য নম্বর দিন") { vm.changingNumber = true }
 }
 
 @Composable
-private fun TextStep(
-    vm: LoginViewModel,
-    title: String,
-    sub: String,
-    label: String,
-    type: KeyboardType,
-    button: String,
-    onSubmit: (String) -> Unit,
-) {
+private fun ColumnScope.TextStep(vm: LoginViewModel, title: String, sub: String, label: String, hint: String, type: KeyboardType, button: String, onSubmit: (String) -> Unit) {
     var v by rememberSaveable(title) { mutableStateOf("") }
-    Title(title, sub)
-    OutlinedTextField(
-        value = v, onValueChange = { v = it; vm.clearError() }, singleLine = true, label = { Text(label) },
-        keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth(),
-    )
-    PrimaryButton(button, vm.busy, enabled = v.isNotBlank()) { onSubmit(v) }
+    Badge(FbIcons.Mail, Tint.BLUE, 64.dp)
+    StartHead(title, sub)
+    Field(label, v, hint, keyboard = type) { v = it; vm.clearError() }
+    Btn(button, enabled = !vm.busy && v.isNotBlank()) { onSubmit(v) }
 }
 
 @Composable
-private fun QrStep(vm: LoginViewModel, link: String) {
-    val c = LocalFileBoxColors.current
+private fun ColumnScope.QrStep(vm: LoginViewModel, link: String) {
     val bmp = remember(link) { qr(link, 720) }
-    Title(
-        "অন্য ফোন দিয়ে QR স্ক্যান করুন",
-        "যে ফোনে Telegram চালু আছে, সেখানে Settings > Devices > Link Desktop Device চাপুন, তারপর এই কোডটা স্ক্যান করুন।",
+    StartHead("অন্য ফোন দিয়ে QR স্ক্যান করুন", "যে ফোনে Telegram চালু আছে, সেখানে Settings > Devices > Link Desktop Device চাপুন, তারপর এই কোডটা স্ক্যান করুন।")
+    Image(
+        bmp.asImageBitmap(), "ঢোকার QR কোড",
+        Modifier.align(Alignment.CenterHorizontally).size(250.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).padding(12.dp),
     )
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Image(
-            bmp.asImageBitmap(), "লগইনের QR কোড",
-            Modifier.size(240.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp),
-        )
-    }
-    Text("কোডটা কিছুক্ষণ পর নিজে নিজে বদলায়।", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
-    TextButton(onClick = { vm.changingNumber = true }) { Text("নম্বর দিয়ে লগইন করুন", color = BrandRed) }
+    Muted("কোডটা কিছুক্ষণ পর নিজে নিজে বদলায়।")
+    LinkText("নম্বর দিয়ে ঢুকুন") { vm.changingNumber = true }
 }
 
 private fun qr(text: String, size: Int): Bitmap {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
     val px = IntArray(size * size) { i -> if (m.get(i % size, i / size)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
-}
-
-@Composable
-private fun Loading() {
-    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = BrandRed)
-    }
-}
-
-@Composable
-fun Notice(title: String, body: String) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFFFFE9C7)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF7A4200))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF1A1A1A))
-    }
 }

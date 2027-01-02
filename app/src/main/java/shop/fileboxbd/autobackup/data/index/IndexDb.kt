@@ -35,10 +35,43 @@ data class RemoteFile(
     @ColumnInfo(name = "message_ids") val messageIds: String,
     @ColumnInfo(name = "part_total") val partTotal: Int,
     @ColumnInfo(name = "seen_at") val seenAt: Long,
+    val star: Boolean = false,
+    /** CloudFolder.id, or null. */
+    @ColumnInfo(name = "folder_id") val folderId: String? = null,
+    /** When it went to the recycle bin, 0 when it is not there. */
+    @ColumnInfo(name = "trashed_at") val trashedAt: Long = 0,
 ) {
     fun ids(): List<Long> = messageIds.split(',').mapNotNull { it.trim().toLongOrNull() }
     val complete: Boolean get() = ids().size == partTotal
     val name: String get() = path.substringAfterLast('/')
+}
+
+/** A folder the person made in the app. Files only point to it; in Telegram all stay in one group. */
+@Entity(tableName = "cloud_folder")
+data class CloudFolder(
+    @PrimaryKey val id: String,
+    val name: String,
+    val color: Int,
+    val pinned: Boolean = false,
+    @ColumnInfo(name = "created_at") val createdAt: Long = 0,
+)
+
+@Dao
+interface CloudFolderDao {
+    @Query("SELECT * FROM cloud_folder ORDER BY pinned DESC, created_at DESC")
+    fun watch(): Flow<List<CloudFolder>>
+
+    @Query("SELECT * FROM cloud_folder")
+    suspend fun all(): List<CloudFolder>
+
+    @Query("SELECT * FROM cloud_folder WHERE id = :id")
+    suspend fun get(id: String): CloudFolder?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(f: CloudFolder)
+
+    @Query("DELETE FROM cloud_folder WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 /** One locked paper (section 9). The file itself sits encrypted in the app's own folder. */
@@ -83,16 +116,44 @@ interface RemoteFileDao {
     @Query("SELECT * FROM remote_file WHERE sha256 = :sha AND path = :path LIMIT 1")
     suspend fun atPath(sha: String, path: String): RemoteFile?
 
+    /** Everything a person can look at, newest first. */
+    @Query("SELECT * FROM remote_file WHERE kind IN ('file', 'wa_media') AND trashed_at = 0 ORDER BY mtime DESC")
+    fun watchAll(): Flow<List<RemoteFile>>
+
+    @Query("SELECT * FROM remote_file WHERE trashed_at > 0 ORDER BY trashed_at DESC")
+    fun watchBin(): Flow<List<RemoteFile>>
+
+    @Query("SELECT * FROM remote_file WHERE trashed_at > 0 AND trashed_at < :before")
+    suspend fun binOlderThan(before: Long): List<RemoteFile>
+
+    @Query("SELECT * FROM remote_file WHERE star = 1 OR folder_id IS NOT NULL OR trashed_at > 0")
+    suspend fun marked(): List<RemoteFile>
+
+    @Query("UPDATE remote_file SET star = :on WHERE id IN (:ids)")
+    suspend fun setStar(ids: List<Long>, on: Boolean)
+
+    @Query("UPDATE remote_file SET folder_id = :folder WHERE id IN (:ids)")
+    suspend fun setFolder(ids: List<Long>, folder: String?)
+
+    @Query("UPDATE remote_file SET folder_id = NULL WHERE folder_id = :folder")
+    suspend fun emptyFolder(folder: String)
+
+    @Query("UPDATE remote_file SET trashed_at = :at WHERE id IN (:ids)")
+    suspend fun setTrashed(ids: List<Long>, at: Long)
+
+    @Query("UPDATE remote_file SET star = :star, folder_id = :folder, trashed_at = :trashed WHERE sha256 = :sha AND path = :path")
+    suspend fun mark(sha: String, path: String, star: Boolean, folder: String?, trashed: Long)
+
     @Query("SELECT * FROM remote_file WHERE id = :id")
     suspend fun get(id: Long): RemoteFile?
 
     @Query(
-        "SELECT * FROM remote_file WHERE kind IN ('file', 'wa_media') AND (:q = '' OR path LIKE '%' || :q || '%') " +
+        "SELECT * FROM remote_file WHERE kind IN ('file', 'wa_media') AND trashed_at = 0 AND (:q = '' OR path LIKE '%' || :q || '%') " +
             "ORDER BY mtime DESC LIMIT :limit",
     )
     fun search(q: String, limit: Int): Flow<List<RemoteFile>>
 
-    @Query("SELECT path FROM remote_file WHERE kind IN ('file', 'wa_media')")
+    @Query("SELECT path FROM remote_file WHERE kind IN ('file', 'wa_media') AND trashed_at = 0")
     fun watchPaths(): Flow<List<String>>
 
     @Query("SELECT * FROM remote_file WHERE kind = :kind ORDER BY mtime DESC")
@@ -144,8 +205,9 @@ interface VaultDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [RemoteFile::class, VaultItem::class], version = 1, exportSchema = false)
+@Database(entities = [RemoteFile::class, VaultItem::class, CloudFolder::class], version = 1, exportSchema = false)
 abstract class IndexDb : RoomDatabase() {
     abstract fun remoteFiles(): RemoteFileDao
     abstract fun vault(): VaultDao
+    abstract fun cloudFolders(): CloudFolderDao
 }

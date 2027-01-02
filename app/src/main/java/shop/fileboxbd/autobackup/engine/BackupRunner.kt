@@ -5,6 +5,8 @@ import shop.fileboxbd.autobackup.telegram.TransferProgress
 import android.os.Environment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import shop.fileboxbd.autobackup.core.kv.KeyValueStore
 import shop.fileboxbd.autobackup.data.db.FileDao
@@ -53,7 +55,7 @@ class BackupRunner @Inject constructor(
     /** Two jobs at once would send the same files twice, so the second one steps back. */
     suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome {
         if (!running.tryLock()) return RunOutcome.BUSY
-        return try { slice(deadline, scanFirst) } finally { running.unlock() }
+        return try { slice(deadline, scanFirst) } finally { Progress.idle(); running.unlock() }
     }
 
     private suspend fun slice(deadline: Long, scanFirst: Boolean): RunOutcome = withContext(Dispatchers.IO) {
@@ -76,8 +78,11 @@ class BackupRunner @Inject constructor(
         val byId = folders.all().associateBy { it.id }
         val storage = Environment.getExternalStorageDirectory()
         repairList(byId, storage, chatId, dev)
-        val queue = files.pending(System.currentTimeMillis(), QUEUE)
-            .mapNotNull { f -> byId[f.folderId]?.let { f to it } }
+        val start = System.currentTimeMillis()
+        // A folder with its own time waits for it; one that wants the charger waits for that.
+        val ready = byId.values.filter { Schedules.due(it.schedule, it.lastRun, it.catchUp, start) && (!it.charging || device.charging()) }.map { it.id }.toSet()
+        val queue = files.pending(start, QUEUE)
+            .mapNotNull { f -> byId[f.folderId]?.takeIf { it.id in ready }?.let { f to it } }
             .sortedBy { (f, folder) -> Priority.rank(folder.kind, f.relPath) }
 
         var skippedForWifi = false
@@ -99,7 +104,8 @@ class BackupRunner @Inject constructor(
                 continue
             }
             try {
-                backupOne(f, file, storage, chatId, dev, metered, folder.kind)
+                if (!sendUnlessDropped(f, file) { backupOne(f, file, storage, chatId, dev, metered, folder.kind) }) continue
+                f.let { files.get(it.id)?.sha256 }?.let { index.place(it, relOf(file, storage), folder.dest) }
             } catch (e: CancellationException) {
                 files.get(f.id)?.let { files.update(it.copy(state = FileState.QUEUED)) }
                 throw e
@@ -122,15 +128,42 @@ class BackupRunner @Inject constructor(
             kv.putLong(KEY_FIRST_DONE, System.currentTimeMillis())
         }
         kv.putLong(KEY_LAST_RUN, System.currentTimeMillis())
+        if (!skippedForBudget && !skippedForWifi) byId.values.filter { it.id in ready && it.schedule != "auto" }.forEach { folders.ran(it.id, start) }
         when {
             skippedForBudget -> RunOutcome.BUDGET_USED
             skippedForWifi -> RunOutcome.WAIT_WIFI
             // Something became ready while this ran (a new photo, "send now"): go on at once.
-            files.pending(System.currentTimeMillis(), 1).isNotEmpty() -> RunOutcome.MORE
+            files.pending(System.currentTimeMillis(), QUEUE).any { it.folderId in ready } -> RunOutcome.MORE
             files.waitingRetry() > 0 -> RunOutcome.RETRY_LATER
             else -> RunOutcome.DONE
         }
     }
+
+    /** Runs [send]; when the person takes this very file out meanwhile, stops it. False = taken out. */
+    private suspend fun sendUnlessDropped(f: LocalFile, file: File, send: suspend () -> Unit): Boolean = kotlinx.coroutines.coroutineScope {
+        val job = async { send() }
+        val watch = launch {
+            while (true) {
+                kotlinx.coroutines.delay(500)
+                if (Progress.drop == file.path) {
+                    Progress.drop = null
+                    job.cancel(DroppedException())
+                    return@launch
+                }
+            }
+        }
+        try {
+            job.await()
+            true
+        } catch (e: DroppedException) {
+            files.get(f.id)?.let { files.update(it.copy(state = FileState.SKIPPED)) }
+            false
+        } finally {
+            watch.cancel()
+        }
+    }
+
+    private class DroppedException : CancellationException("dropped")
 
     private fun relOf(file: File, storage: File) =
         runCatching { file.relativeTo(storage).invariantSeparatorsPath }.getOrDefault(file.name)

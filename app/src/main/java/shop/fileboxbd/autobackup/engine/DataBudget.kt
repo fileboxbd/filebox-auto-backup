@@ -36,8 +36,8 @@ class DataBudget @Inject constructor(
     suspend fun record(bytes: Long, metered: Boolean, today: String = today()) {
         val cur = usage.get(today) ?: DataUsage(today, 0, 0)
         usage.put(
-            if (metered) cur.copy(meteredBytes = cur.meteredBytes + bytes)
-            else cur.copy(wifiBytes = cur.wifiBytes + bytes),
+            if (metered) cur.copy(meteredBytes = cur.meteredBytes + bytes, files = cur.files + 1)
+            else cur.copy(wifiBytes = cur.wifiBytes + bytes, files = cur.files + 1),
         )
     }
 

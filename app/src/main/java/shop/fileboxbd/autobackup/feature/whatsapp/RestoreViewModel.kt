@@ -8,19 +8,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import shop.fileboxbd.autobackup.core.format.BanglaFormat
-import shop.fileboxbd.autobackup.whatsapp.Manifest
-import shop.fileboxbd.autobackup.whatsapp.RestoreMachine
-import shop.fileboxbd.autobackup.whatsapp.RestoreState
-import shop.fileboxbd.autobackup.whatsapp.RestoreStep
-import shop.fileboxbd.autobackup.whatsapp.WaApp
-import shop.fileboxbd.autobackup.whatsapp.WaDevice
-import shop.fileboxbd.autobackup.whatsapp.WaLayout
-import shop.fileboxbd.autobackup.whatsapp.WaRepo
+import shop.fileboxbd.autobackup.whatsapp.*
 import javax.inject.Inject
 
-/** Section 8.7, one step at a time. Each move is saved before the next one starts. */
+/**
+ * Section 8.7, but the person only does what the app cannot: uninstall, install and tapping
+ * "Restore" in WhatsApp. Everything between runs by itself. Each move is saved before the next.
+ */
 @HiltViewModel
 class RestoreViewModel @Inject constructor(
     saved: SavedStateHandle,
@@ -28,138 +27,206 @@ class RestoreViewModel @Inject constructor(
     private val device: WaDevice,
     private val machine: RestoreMachine,
 ) : ViewModel() {
-    private val requestedKey: String? = saved["key"]
-
+    private val asked: String? = saved["key"]
+    var loaded by mutableStateOf(false); private set
+    var all by mutableStateOf<List<Manifest>>(emptyList()); private set
+    var picked by mutableStateOf<Manifest?>(null)
     var state by mutableStateOf<RestoreState?>(null); private set
-    var snapshot by mutableStateOf<Manifest?>(null); private set
-    var phone by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     var percent by mutableStateOf<Float?>(null); private set
-    var problem by mutableStateOf<String?>(null); private set
-    var passwordConfirmed by mutableStateOf(false)
-    var showTroubleshoot by mutableStateOf(false)
+    var problem by mutableStateOf<String?>(null)
+    var passwordKnown by mutableStateOf(false)
+    private var job: Job? = null
 
-    val app: WaApp? get() = state?.pkg?.let { WaApp.of(it) }
+    val app: WaApp? get() = (state?.pkg ?: picked?.pkg)?.let { WaApp.of(it) }
 
     init {
         viewModelScope.launch {
-            val current = machine.current()
-            val key = current?.snapshotKey ?: requestedKey
-            val m = repo.snapshots().firstOrNull { "${it.pkg}_${it.id}" == key }
-            snapshot = m
-            state = when {
-                current != null -> current
-                m != null -> machine.begin(m.pkg, key!!)
-                else -> null
-            }
-            state?.let { phone = repo.phone(WaApp.of(it.pkg) ?: WaApp.WHATSAPP) }
+            all = withContext(Dispatchers.IO) { repo.snapshots() }
+            state = machine.current()
+            val key = state?.snapshotKey ?: asked
+            picked = all.firstOrNull { "${it.pkg}_${it.id}" == key } ?: all.firstOrNull()
+            loaded = true
+            if (state != null) run()
         }
     }
 
-    fun installedNow(): Boolean = app?.let { device.installed(it) } ?: false
     fun uninstallIntent() = app?.let { device.uninstallIntent(it) }
     fun storeIntent() = app?.let { device.storeIntent(it) }
+    fun openIntent() = app?.let { device.openIntent(it) }
 
-    /** Step 0: battery 30%+, free space 2.5x the snapshot, crypt15 password question. */
-    fun checkPrepare() = act {
-        val m = snapshot ?: return@act
-        val need = (m.totalSize * 2.5).toLong()
-        when {
-            device.batteryPercent() < 30 && !device.charging() -> problem = "চার্জ ৩০%-এর বেশি রাখুন, অথবা চার্জে লাগান।"
-            device.freeBytes() < need -> problem = "ফোনে অন্তত ${BanglaFormat.size(need)} খালি জায়গা লাগবে।"
-            m.cryptExt == "crypt15" && !passwordConfirmed -> problem = "এনক্রিপ্টেড ব্যাকআপের পাসওয়ার্ড বা কি হাতে আছে, সেটা নিশ্চিত করুন।"
-            !device.hasFolderAccess() -> problem = "WhatsApp পাতায় গিয়ে ফোল্ডার পড়ার অনুমতি দিন।"
-            else -> next(RestoreStep.SAFETY_COPY)
+    fun find() {
+        job = viewModelScope.launch {
+            busy = true
+            runCatching { repo.syncFromTelegram(::show) }.onFailure { problem = "Telegram-এ পৌঁছানো গেল না। নেট দেখে আবার চেষ্টা করুন।" }
+            all = withContext(Dispatchers.IO) { repo.snapshots() }
+            picked = picked ?: all.firstOrNull()
+            busy = false
+            status = null
         }
     }
 
-    /** Step 1: a fresh copy of today's chats and all media, before anything is touched. */
-    fun safetyCopy() = act {
-        val a = app ?: return@act
-        val root = WaLayout.findRoot(a, device.storage)
-        if (device.installed(a) && root != null && WaLayout.chatFiles(root).isNotEmpty()) {
-            val m = repo.takeSnapshot(a, root, ::show)
-            check(repo.verify(m, ::show)) { "safety copy did not verify" }
-            repo.uploadMedia(a, root, onStatus = ::show)
-            val left = repo.pendingMedia(a, root).size
-            if (left > 0) {
-                problem = "${BanglaFormat.count(left.toLong())} মিডিয়া ফাইল এখনো ওঠেনি। সেগুলো না উঠলে আনইনস্টল করা নিরাপদ নয়।"
-                return@act
-            }
+    fun begin() {
+        val m = picked ?: return
+        problem = when {
+            !device.hasFolderAccess() -> "আগে ফাইল পড়ার অনুমতি দিন (সেটিংস থেকে)।"
+            device.batteryPercent() in 0..29 && !device.charging() -> "চার্জ ৩০%-এর কম। চার্জে লাগিয়ে আবার চাপুন।"
+            device.freeBytes() < (m.totalSize * 2.5).toLong() -> "ফোনে অন্তত ${BanglaFormat.size((m.totalSize * 2.5).toLong())} খালি জায়গা লাগবে।"
+            m.cryptExt == "crypt15" && !passwordKnown -> "আগে নিশ্চিত করুন, WhatsApp ব্যাকআপের পাসওয়ার্ড বা কি আপনার জানা আছে।"
+            else -> null
         }
-        next(RestoreStep.DOWNLOAD)
-    }
-
-    fun download() = act {
-        val m = snapshot ?: return@act
-        repo.downloadSnapshot(m, ::show)
-        next(if (device.installed(app!!)) RestoreStep.UNINSTALL else RestoreStep.PLACE)
-    }
-
-    fun afterUninstall() = act {
-        if (device.installed(app!!)) problem = "${app!!.label} এখনো ফোনে আছে। আনইনস্টল শেষ করে আবার চাপুন।"
-        else next(RestoreStep.PLACE)
-    }
-
-    fun place() = act {
-        val m = snapshot ?: return@act
-        repo.placeFiles(m, app!!.newRoot(device.storage))
-        next(RestoreStep.INSTALL)
-    }
-
-    fun afterInstall() = act {
-        if (!device.installed(app!!)) problem = "${app!!.label} এখনো ইনস্টল হয়নি।"
-        else next(RestoreStep.RESTORE)
-    }
-
-    fun chatsAreBack() = act { next(RestoreStep.MEDIA) }
-
-    fun media() = act {
-        val n = repo.restoreMissingMedia(app!!, app!!.newRoot(device.storage), ::show)
-        status = null
-        problem = null
-        next(RestoreStep.CLEANUP)
-        if (n > 0) problem = null
-    }
-
-    fun cleanup() = act {
-        snapshot?.let { repo.cleanup(it) }
-        next(RestoreStep.DONE)
-        machine.clear()
-    }
-
-    fun cancelAll() = act {
-        snapshot?.let { repo.cleanup(it) }
-        machine.clear()
-        state = null
-    }
-
-    private suspend fun next(step: RestoreStep) {
-        state = state?.let { machine.moveTo(it, step) }
-    }
-
-    private fun show(text: String, p: Float?) {
-        status = text
-        percent = p
-    }
-
-    private fun act(block: suspend () -> Unit) {
-        if (busy) return
+        if (problem != null) return
         viewModelScope.launch {
+            state = machine.begin(m.pkg, "${m.pkg}_${m.id}")
+            run()
+        }
+    }
+
+    /** Goes on as far as it can without the person. Also called each time the page comes back to the front. */
+    fun run() {
+        if (busy || state == null) return
+        job = viewModelScope.launch {
             busy = true
             problem = null
             try {
-                block()
+                while (step()) Unit
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = "সমস্যা হয়েছে: " + (e.message ?: e.javaClass.simpleName)
+                problem = explain(e)
             } finally {
                 busy = false
                 status = null
                 percent = null
             }
         }
+    }
+
+    /** False when the next move is the person's. */
+    private suspend fun step(): Boolean {
+        val s = state ?: return false
+        val a = app ?: return false
+        val m = picked ?: run { problem = "এই চ্যাটের কপি আর নেই। অন্য দিনের কপি বাছুন।"; return false }
+        when (s.step) {
+            RestoreStep.PREPARE -> to(RestoreStep.SAFETY_COPY)
+            RestoreStep.SAFETY_COPY -> {
+                val root = withContext(Dispatchers.IO) { WaLayout.findRoot(a, device.storage) }
+                if (device.installed(a) && root != null && withContext(Dispatchers.IO) { WaLayout.chatFiles(root) }.isNotEmpty()) {
+                    status = "এখনকার চ্যাটের একটা কপি রাখা হচ্ছে"
+                    repo.takeSnapshot(a, root, ::show)
+                }
+                to(RestoreStep.DOWNLOAD)
+            }
+            RestoreStep.DOWNLOAD -> {
+                repo.downloadSnapshot(m, ::show)
+                to(RestoreStep.UNINSTALL)
+            }
+            RestoreStep.UNINSTALL -> {
+                if (device.installed(a)) {
+                    if (!withContext(Dispatchers.IO) { repo.hasAside(a, device.storage) }) return false
+                    // Android may still be removing it. Photos put back now would be deleted with it, so wait first.
+                    status = "দেখা হচ্ছে আনইনস্টল হলো কি না"
+                    val until = System.currentTimeMillis() + 25_000
+                    while (!saidNo && device.installed(a) && System.currentTimeMillis() < until) kotlinx.coroutines.delay(700)
+                    if (device.installed(a)) {
+                        // Came back without uninstalling: WhatsApp gets its photos back.
+                        withContext(Dispatchers.IO) { repo.putBack(a, device.storage) }
+                        saidNo = false
+                        return false
+                    }
+                }
+                to(RestoreStep.PLACE)
+            }
+            RestoreStep.PLACE -> {
+                status = "চ্যাটের ফাইল জায়গামতো বসানো হচ্ছে"
+                withContext(Dispatchers.IO) {
+                    val target = a.newRoot(device.storage)
+                    repo.placeFiles(m, target)
+                    repo.mediaBack(a, device.storage, target)
+                }
+                to(RestoreStep.INSTALL)
+            }
+            RestoreStep.INSTALL -> if (device.installed(a)) to(RestoreStep.RESTORE) else return false
+            RestoreStep.RESTORE -> return false
+            RestoreStep.MEDIA -> {
+                repo.restoreMissingMedia(a, a.newRoot(device.storage), ::show)
+                to(RestoreStep.CLEANUP)
+            }
+            RestoreStep.CLEANUP -> {
+                withContext(Dispatchers.IO) { repo.cleanup(m); repo.dropAside(a, device.storage) }
+                to(RestoreStep.DONE)
+                machine.clear()
+            }
+            RestoreStep.DONE -> return false
+        }
+        return true
+    }
+
+    /** The person pressed Cancel on Android's question. */
+    private var saidNo = false
+
+    fun uninstallAnswer(canceled: Boolean) {
+        saidNo = canceled
+        run()
+    }
+
+    /** Just before Android's uninstall question: photos and voice are moved out of harm's way. */
+    suspend fun protect(): Boolean {
+        val a = app ?: return false
+        saidNo = false
+        status = "ছবি আর ভয়েস নিরাপদ জায়গায় সরানো হচ্ছে"
+        val ok = withContext(Dispatchers.IO) { repo.setAside(a, device.storage) }
+        status = null
+        if (!ok) {
+            // Could not be moved on this phone: then everything must be in Telegram first.
+            val left = withContext(Dispatchers.IO) { WaLayout.mediaRoots(a, device.storage).sumOf { repo.pendingMedia(a, it).size } }
+            if (left > 0) {
+                problem = "${BanglaFormat.count(left.toLong())} ছবি-ভিডিও এখনো Telegram-এ ওঠেনি। আগে WhatsApp পাতায় গিয়ে সেগুলো তুলুন, নইলে হারিয়ে যাবে।"
+                return false
+            }
+        }
+        return true
+    }
+
+    fun chatsAreBack() {
+        viewModelScope.launch { to(RestoreStep.MEDIA); run() }
+    }
+
+    /** The rest of the photos can wait; they stay in Telegram. */
+    fun skipMedia() {
+        job?.cancel()
+        viewModelScope.launch {
+            job?.join()
+            busy = false
+            to(RestoreStep.CLEANUP)
+            run()
+        }
+    }
+
+    fun placeAgain() {
+        viewModelScope.launch { to(RestoreStep.DOWNLOAD); run() }
+    }
+
+    fun cancelAll(done: () -> Unit) {
+        job?.cancel()
+        viewModelScope.launch {
+            job?.join()
+            app?.let { a -> withContext(Dispatchers.IO) { if (device.installed(a)) repo.putBack(a, device.storage) } }
+            picked?.let { withContext(Dispatchers.IO) { repo.cleanup(it) } }
+            machine.clear()
+            state = null
+            busy = false
+            done()
+        }
+    }
+
+    private suspend fun to(step: RestoreStep) {
+        state = state?.let { machine.moveTo(it, step) }
+    }
+
+    private fun show(text: String, p: Float?) {
+        status = text
+        percent = p
     }
 }

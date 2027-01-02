@@ -53,8 +53,16 @@ class WaDevice @Inject constructor(@ApplicationContext private val ctx: Context)
         return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
+    fun online(): Boolean {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    /** Opens WhatsApp itself. */
+    fun openIntent(app: WaApp): Intent? = ctx.packageManager.getLaunchIntentForPackage(app.pkg)
+
     /** The system uninstall screen (section 8.7 step 3). */
-    fun uninstallIntent(app: WaApp) = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}"))
+    fun uninstallIntent(app: WaApp) = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")).putExtra(Intent.EXTRA_RETURN_RESULT, true)
 
     /** WhatsApp's own Play Store page (step 5). */
     fun storeIntent(app: WaApp): Intent {

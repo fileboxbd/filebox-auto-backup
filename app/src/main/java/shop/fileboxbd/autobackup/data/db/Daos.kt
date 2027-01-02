@@ -20,13 +20,40 @@ interface FolderDao {
 
     @Update
     suspend fun update(f: SourceFolder)
+
+    @Query("SELECT * FROM source_folder WHERE id = :id")
+    suspend fun get(id: Long): SourceFolder?
+
+    @Query("UPDATE source_folder SET last_run = :at WHERE id = :id")
+    suspend fun ran(id: Long, at: Long)
+
+    @Query("DELETE FROM source_folder WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM local_file WHERE folder_id = :id")
+    suspend fun forgetFiles(id: Long)
 }
 
 data class KindCount(val kind: String, val count: Int)
 
-data class PathState(val path: String, val state: String)
+data class PathState(val path: String, val state: String, val size: Long)
 
 data class Totals(val files: Int, val bytes: Long)
+
+data class FolderState(@androidx.room.ColumnInfo(name = "folder_id") val folderId: Long, val total: Int, val up: Int)
+
+/** A file on the phone with the folder it is in. */
+data class PhoneFile(
+    val id: Long,
+    val base: String,
+    @androidx.room.ColumnInfo(name = "rel_path") val relPath: String,
+    val size: Long,
+    val mtime: Long,
+    val state: String,
+    val sha256: String?,
+) {
+    val file: java.io.File get() = java.io.File(base, relPath)
+}
 
 @Dao
 interface FileDao {
@@ -73,11 +100,48 @@ interface FileDao {
 
     /** Every file of the ticked folders still on the phone, for the "how many are left" count. */
     @Query(
-        "SELECT local_file.rel_path AS path, local_file.state AS state FROM local_file " +
+        "SELECT local_file.rel_path AS path, local_file.state AS state, local_file.size AS size FROM local_file " +
             "JOIN source_folder ON source_folder.id = local_file.folder_id " +
             "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0",
     )
     fun watchOnPhone(): Flow<List<PathState>>
+
+    @Query(
+        "SELECT folder_id, COUNT(*) AS total, SUM(CASE WHEN state = 'VERIFIED' THEN 1 ELSE 0 END) AS up FROM local_file " +
+            "WHERE deleted_locally = 0 AND state != 'SKIPPED' GROUP BY folder_id",
+    )
+    fun watchFolders(): Flow<List<FolderState>>
+
+    /** Still on the phone but not in Telegram yet, newest first. */
+    @Query(
+        "SELECT local_file.id, source_folder.path AS base, rel_path, size, mtime, state, sha256 FROM local_file " +
+            "JOIN source_folder ON source_folder.id = local_file.folder_id WHERE source_folder.enabled = 1 AND " +
+            "deleted_locally = 0 AND state NOT IN ('VERIFIED', 'SKIPPED') ORDER BY mtime DESC LIMIT :limit",
+    )
+    fun watchWaiting(limit: Int): Flow<List<PhoneFile>>
+
+    @Query(
+        "SELECT local_file.id, source_folder.path AS base, rel_path, size, mtime, state, sha256 FROM local_file " +
+            "JOIN source_folder ON source_folder.id = local_file.folder_id WHERE deleted_locally = 0 AND source_folder.kind != 'wa_chat'",
+    )
+    suspend fun onPhone(): List<PhoneFile>
+
+    @Query("SELECT COALESCE(SUM(size), 0) FROM local_file WHERE state = 'VERIFIED' AND deleted_locally = 0")
+    fun watchSafeOnPhone(): Flow<Long>
+
+    /** The person took this one out of the queue. */
+    @Query("UPDATE local_file SET state = 'SKIPPED' WHERE id = :id AND state != 'VERIFIED'")
+    suspend fun skip(id: Long)
+
+    @Query("UPDATE local_file SET deleted_locally = 1 WHERE id = :id")
+    suspend fun goneFromPhone(id: Long)
+
+    /** Out of the recycle bin again: what is still in Telegram counts as safe. */
+    @Query("UPDATE local_file SET state = 'VERIFIED' WHERE sha256 = :sha AND state = 'SKIPPED'")
+    suspend fun unskip(sha: String)
+
+    @Query("UPDATE local_file SET state = 'SKIPPED' WHERE id = :id")
+    suspend fun skipVerified(id: Long)
 
     @Query("SELECT * FROM local_file WHERE state = 'VERIFIED' AND sha256 IS NOT NULL")
     suspend fun allVerified(): List<LocalFile>
@@ -166,6 +230,9 @@ interface RemoteDao {
 interface UsageDao {
     @Query("SELECT * FROM data_usage WHERE date = :date")
     suspend fun get(date: String): DataUsage?
+
+    @Query("SELECT * FROM data_usage WHERE date >= :from")
+    fun watchFrom(from: String): Flow<List<DataUsage>>
 
     @Query("SELECT * FROM data_usage WHERE date = :date")
     fun watch(date: String): Flow<DataUsage?>

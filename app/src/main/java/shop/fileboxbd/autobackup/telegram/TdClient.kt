@@ -174,7 +174,7 @@ class TdClient @Inject constructor(
 
     private fun parameters(): TdApi.SetTdlibParameters = 
         TdApi.SetTdlibParameters().apply {
-            useTestDc = false
+            useTestDc = shop.fileboxbd.autobackup.BuildConfig.TEST_DC
             databaseDirectory = config.databaseDir
             filesDirectory = config.filesDir
             databaseEncryptionKey = keys.key()
@@ -207,16 +207,27 @@ class TdClient @Inject constructor(
      */
     suspend fun sendAndConfirm(fn: TdApi.SendMessage, onQueued: (TdApi.Message) -> Unit = {}): TdApi.Message {
         val done = CompletableDeferred<TdApi.Message>()
+        var queued: TdApi.Message? = null
         start().send(fn) { r ->
             if (r is TdApi.Error) {
                 done.completeExceptionally(TdException(r.code, r.message))
             } else {
                 val m = r as TdApi.Message
+                queued = m
                 pendingSends[m.id] = done
                 onQueued(m)
             }
         }
-        return done.await()
+        try {
+            return done.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The job was stopped: TDLib would go on sending, and the next run would send it again.
+            queued?.let { m ->
+                pendingSends.remove(m.id)
+                runCatching { start().send(TdApi.DeleteMessages(m.chatId, longArrayOf(m.id), true)) { } }
+            }
+            throw e
+        }
     }
 
     /** "Stop" keeps the queue: TDLib just sees no network (section 6). */

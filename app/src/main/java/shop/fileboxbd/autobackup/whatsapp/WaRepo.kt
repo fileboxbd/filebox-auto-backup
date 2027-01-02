@@ -80,8 +80,11 @@ class WaRepo @Inject constructor(
     private val td: shop.fileboxbd.autobackup.telegram.TdClient,
 ) {
     private val base = File(ctx.filesDir, "wa")
+    private val SAFE = "FileBox WhatsApp Safe"
     private val manifests = File(base, "snapshots")
     private val lock = Mutex()
+    /** Apart from [lock]: a long run of photos must not hold up today's chat copy. */
+    private val mediaLock = Mutex()
     private val maker = SnapshotMaker()
 
     // ---- local records ----
@@ -243,7 +246,7 @@ class WaRepo @Inject constructor(
         used: suspend (Long) -> Unit = {},
         deadline: Long = Long.MAX_VALUE,
         onStatus: (String, Float?) -> Unit,
-    ): Int = lock.withLock {
+    ): Int = mediaLock.withLock {
         withContext(Dispatchers.IO) {
             val chatId = groups.ensureGroup().chatId
             val dev = deviceId()
@@ -251,7 +254,7 @@ class WaRepo @Inject constructor(
             val todo = WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
             repairMediaList(reg, chatId, dev)
             for ((i, f) in todo.withIndex()) {
-                if (System.currentTimeMillis() > deadline) break
+                if (System.currentTimeMillis() > deadline || shop.fileboxbd.autobackup.engine.Progress.paused.value) break
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue
@@ -290,7 +293,7 @@ class WaRepo @Inject constructor(
 
     // ---- new phone: read everything back from captions ----
 
-    suspend fun syncFromTelegram(onStatus: (String, Float?) -> Unit): Int = lock.withLock {
+    suspend fun syncFromTelegram(onStatus: (String, Float?) -> Unit): Int = lock.withLock { mediaLock.withLock {
         withContext(Dispatchers.IO) {
             val chatId = groups.ensureGroup().chatId
             val items = index.scan(chatId) { n -> onStatus("Telegram-এর তালিকা পড়া হচ্ছে ($n)", null) }
@@ -332,7 +335,7 @@ class WaRepo @Inject constructor(
             writeMap("media.json", media)
             snapshots().size
         }
-    }
+    } }
 
     // ---- restore steps (section 8.7) ----
 
@@ -374,6 +377,80 @@ class WaRepo @Inject constructor(
         check(File(target, WaLayout.DATABASES).isDirectory) { "Databases folder missing" }
     }
 
+    /**
+     * Uninstalling WhatsApp also deletes its photos on the phone. Before that its whole folder is
+     * moved to a safe place on the same phone (a rename, so instant and without extra space).
+     */
+    fun setAside(app: WaApp, storage: File): Boolean {
+        val safe = safeDir(app, storage)
+        var ok = true
+        for ((key, root) in listOf("new" to app.newRoot(storage), "old" to app.oldRoot(storage))) {
+            if (!root.isDirectory) continue
+            val to = File(safe, "$key/${root.name}")
+            to.parentFile?.mkdirs()
+            if (to.exists()) moveInto(root, to) else if (!root.renameTo(to)) ok = false
+        }
+        if (safe.isDirectory) runCatching { File(safe, ".nomedia").createNewFile() }
+        if (!ok) putBack(app, storage)
+        return ok
+    }
+
+    /** The person changed their mind: everything returns to where it was. */
+    fun putBack(app: WaApp, storage: File) {
+        val safe = safeDir(app, storage)
+        for ((key, root) in listOf("new" to app.newRoot(storage), "old" to app.oldRoot(storage))) {
+            val from = File(safe, "$key/${root.name}")
+            if (!from.isDirectory) continue
+            root.parentFile?.mkdirs()
+            if (!root.exists() && from.renameTo(root)) continue
+            moveInto(from, root)
+        }
+        safe.deleteRecursivelyIfEmpty()
+    }
+
+    /** After the chat files are placed: photos, videos and voice go back beside them. */
+    fun mediaBack(app: WaApp, storage: File, target: File): Int {
+        var n = 0
+        for (key in listOf("new", "old")) for (root in File(safeDir(app, storage), key).listFiles().orEmpty()) {
+            val media = File(root, WaLayout.MEDIA)
+            if (!media.isDirectory) continue
+            val to = File(target, WaLayout.MEDIA)
+            n += media.walkTopDown().count { it.isFile }
+            if (!to.exists() && media.renameTo(to)) continue
+            moveInto(media, to)
+        }
+        return n
+    }
+
+    /** Old chat files that were set aside go only when a copy of them is in Telegram. */
+    fun dropAside(app: WaApp, storage: File) {
+        safeDir(app, storage).deleteRecursively()
+        File(storage, SAFE).let { if (it.listFiles()?.all { f -> f.name == ".nomedia" } != false) it.deleteRecursively() }
+    }
+
+    fun hasAside(app: WaApp, storage: File) = safeDir(app, storage).walkTopDown().any { it.isFile && it.name != ".nomedia" }
+
+    private fun safeDir(app: WaApp, storage: File) = File(storage, "$SAFE/${app.pkg}")
+
+    private fun File.deleteRecursivelyIfEmpty() {
+        if (walkTopDown().none { it.isFile && it.name != ".nomedia" }) deleteRecursively()
+    }
+
+    /** Moves files one by one; one that is already there is never written over. */
+    private fun moveInto(from: File, to: File) {
+        from.walkTopDown().filter { it.isFile }.toList().forEach { f ->
+            val dst = File(to, f.relativeTo(from).path)
+            if (dst.exists()) return@forEach
+            dst.parentFile?.mkdirs()
+            if (!f.renameTo(dst)) {
+                val at = f.lastModified()
+                f.copyTo(dst)
+                dst.setLastModified(at)
+                if (dst.length() == f.length()) f.delete()
+            }
+        }
+    }
+
     /** Step 7: only what is missing comes back; existing files are never overwritten. */
     suspend fun restoreMissingMedia(app: WaApp, target: File, onStatus: (String, Float?) -> Unit): Int = withContext(Dispatchers.IO) {
         val chatId = groups.ensureGroup().chatId
@@ -387,7 +464,19 @@ class WaRepo @Inject constructor(
             if (dst.exists()) continue
             onStatus("মিডিয়া ফেরত আসছে ${i + 1}/${todo.size}", null)
             val o = reg.getJSONObject(k)
-            val r = downloader.download(chatId, ids(o.optJSONArray("m")), dst)
+            // One that is gone from Telegram must not stop the rest.
+            val r = try {
+                downloader.download(chatId, ids(o.optJSONArray("m")), dst)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                dst.delete()
+                throw e
+            } catch (e: shop.fileboxbd.autobackup.telegram.NoSpaceException) {
+                dst.delete()
+                throw e
+            } catch (e: Exception) {
+                dst.delete()
+                continue
+            }
             if (r.sha256 == o.optString("h")) {
                 parts[3].toLongOrNull()?.let { dst.setLastModified(it * 1000) }
                 restored++

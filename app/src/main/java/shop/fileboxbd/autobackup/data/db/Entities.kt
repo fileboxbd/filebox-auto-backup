@@ -15,6 +15,15 @@ data class SourceFolder(
     val enabled: Boolean,
     /** "wifi" for Wi-Fi only, "any" to allow the mobile data budget. */
     val rule: String,
+    /** Name the person sees; empty means the folder's own name. */
+    val name: String = "",
+    /** Folder in Telegram (CloudFolder.id) new files are put in; empty for none. */
+    val dest: String = "",
+    /** See [shop.fileboxbd.autobackup.engine.Schedules]: auto, hourly, daily, days:0123456@22 */
+    val schedule: String = "auto",
+    val charging: Boolean = false,
+    @androidx.room.ColumnInfo(name = "catch_up") val catchUp: Boolean = true,
+    @androidx.room.ColumnInfo(name = "last_run") val lastRun: Long = 0,
 )
 
 object FileState {
@@ -73,4 +82,5 @@ data class DataUsage(
     @PrimaryKey val date: String,
     @androidx.room.ColumnInfo(name = "metered_bytes") val meteredBytes: Long,
     @androidx.room.ColumnInfo(name = "wifi_bytes") val wifiBytes: Long,
+    val files: Int = 0,
 )
