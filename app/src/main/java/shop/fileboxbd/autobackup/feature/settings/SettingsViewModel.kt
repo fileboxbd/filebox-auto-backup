@@ -17,7 +17,9 @@ import shop.fileboxbd.autobackup.engine.DataBudget
 import shop.fileboxbd.autobackup.engine.Scheduler
 import shop.fileboxbd.autobackup.restore.SecondCopy
 import shop.fileboxbd.autobackup.scan.FolderScanner
-import shop.fileboxbd.autobackup.telegram.AuthRepo
+import shop.fileboxbd.autobackup.core.AppPrefs
+import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.engine.WatchdogWorker
 import javax.inject.Inject
 
 /** Screen 03 (data and time) and the rest of the settings. */
@@ -28,9 +30,7 @@ class SettingsViewModel @Inject constructor(
     private val scheduler: Scheduler,
     private val second: SecondCopy,
     private val pins: PinStore,
-    private val auth: AuthRepo,
-    private val db: shop.fileboxbd.autobackup.data.db.AppDb,
-    private val index: shop.fileboxbd.autobackup.data.index.IndexDb,
+    private val kv: KeyValueStore,
     remote: RemoteDao,
     usage: UsageDao,
 ) : ViewModel() {
@@ -57,6 +57,7 @@ class SettingsViewModel @Inject constructor(
             nightCharging = scheduler.nightNeedsCharging()
             mobileOn = budget.mobileOn()
             if (limitMb == 0) limitMb = DataBudget.DEFAULT_MB.also { budget.setLimitMb(it) } // "off" is now the switch
+            alerts = kv.getLong(WatchdogWorker.KEY_NO_ALERTS) != 1L
             sdSet = second.tree() != null
             appLock = pins.appLockOn()
             pinSet = pins.isSet()
@@ -119,7 +120,6 @@ class SettingsViewModel @Inject constructor(
     fun changeAppLock(on: Boolean) {
         viewModelScope.launch {
             if (on && !pins.isSet()) {
-                message = "আগে কাগজ পাতায় গিয়ে ৬ সংখ্যার PIN ঠিক করুন।"
                 return@launch
             }
             pins.setAppLock(on)
@@ -127,16 +127,23 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** Section 12: only log out, or also clear the list on this phone. Telegram's copy is never deleted. */
-    fun logOut(clearList: Boolean) {
+    /** Made here for the app lock; the locked papers use the same one. */
+    fun setPin(pin: String) {
         viewModelScope.launch {
-            runCatching { auth.logOut() }
-            if (clearList) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    db.clearAllTables()
-                    index.remoteFiles().clear()
-                }
-            }
+            pins.set(pin)
+            pins.setAppLock(true)
+            pinSet = true
+            appLock = true
         }
     }
+
+    var alerts by mutableStateOf(true); private set
+
+    fun changeAlerts(on: Boolean) {
+        alerts = on
+        viewModelScope.launch { kv.putLong(WatchdogWorker.KEY_NO_ALERTS, if (on) 0 else 1) }
+    }
+
+    fun changeTheme(v: Int) = viewModelScope.launch { AppPrefs.changeTheme(kv, v) }.let { }
+    fun changeDigits(on: Boolean) = viewModelScope.launch { AppPrefs.changeDigits(kv, on) }.let { }
 }

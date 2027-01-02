@@ -28,9 +28,9 @@ import javax.inject.Singleton
 class TooBigException : Exception("too big")
 
 val VAULT_CATEGORIES = listOf(
-    "nid" to "NID",
-    "passport" to "পাসপোর্ট",
-    "deed" to "দলিল",
+    "nid" to "NID ও জন্ম নিবন্ধন",
+    "passport" to "পাসপোর্ট ও ভিসা",
+    "deed" to "জমির দলিল",
     "certificate" to "সার্টিফিকেট",
     "other" to "অন্যান্য",
 )
@@ -66,10 +66,23 @@ class VaultRepo @Inject constructor(
     /** New phone: the typed recovery key unlocks the papers that are already in Telegram. */
     suspend fun restore(code: String): Boolean {
         val key = VaultCrypto.parseRecovery(code) ?: return false
+        // A right-looking key of another vault must not replace the one these papers are locked with.
+        val mine = runCatching { keys.load() }.getOrNull()
+        if (mine != null) return mine.contentEquals(key)
+        val there = remoteFiles.ofKind("vault").filter { it.complete }
+        if (there.isNotEmpty() && there.none { open(key, it.path) != null }) return false
         keys.save(key)
         importFromIndex()
         return true
     }
+
+    private fun open(key: ByteArray, path: String): JSONObject? = runCatching {
+        val sealed = Base64.decode(path.removePrefix("vault/"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        JSONObject(String(VaultCrypto.decrypt(key, sealed)))
+    }.getOrNull()
+
+    /** Locked papers in the group, readable here or not. */
+    suspend fun inTelegram(): Int = remoteFiles.ofKind("vault").size
 
     private fun key(): ByteArray = keys.load() ?: error("vault not set up")
 
@@ -136,10 +149,7 @@ class VaultRepo @Inject constructor(
         var n = 0
         for (r in remoteFiles.ofKind("vault")) {
             if (!r.complete || dao.byCipherSha(r.sha256) != null) continue
-            val meta = runCatching {
-                val sealed = Base64.decode(r.path.removePrefix("vault/"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                JSONObject(String(VaultCrypto.decrypt(key, sealed)))
-            }.getOrNull() ?: continue
+            val meta = open(key, r.path) ?: continue
             dao.insert(
                 VaultItem(
                     title = meta.optString("t", "কাগজ"), category = meta.optString("c", "other"),

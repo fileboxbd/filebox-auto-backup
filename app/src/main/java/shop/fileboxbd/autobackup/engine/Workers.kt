@@ -262,8 +262,13 @@ class RestoreAllWorker @AssistedInject constructor(
         val first = inputData.getBoolean(Scheduler.KEY_FIRST, true)
         runCatching { setForeground(getForegroundInfo()) }
         notConnected(td)?.let { return it }
-        restore.run(first, System.currentTimeMillis() + 50L * 60 * 1000)
-        if (restore.pending(first).isNotEmpty()) scheduler.restoreAll(first) else if (first) scheduler.restoreAll(false)
+        val n = restore.run(first, System.currentTimeMillis() + 50L * 60 * 1000)
+        val left = restore.pending(first).isNotEmpty()
+        when {
+            left && n > 0 -> scheduler.restoreAll(first)
+            left && runAttemptCount < 5 -> return Result.retry() // nothing came down: no room or a bad connection
+            first -> scheduler.restoreAll(false)
+        }
         return Result.success()
     }
 }

@@ -1,6 +1,10 @@
 package shop.fileboxbd.autobackup.restore
 
 import android.content.Context
+import shop.fileboxbd.autobackup.core.media.MediaType
+import shop.fileboxbd.autobackup.core.media.Source
+import shop.fileboxbd.autobackup.core.media.mediaTypeOf
+import shop.fileboxbd.autobackup.core.media.sourceOfPath
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -200,33 +204,41 @@ class SecondCopy @Inject constructor(
     }
 }
 
+/** File [at] of [total] is coming down. */
+data class RestoreStep(val at: Int, val total: Int, val name: String)
+
 /**
  * Brings files back to their old place on a new phone (section 9, screen 12).
  * Never writes over a file that is already there.
  */
 @Singleton
 class RestoreAll @Inject constructor(
+    @ApplicationContext private val ctx: Context,
     private val remoteFiles: RemoteFileDao,
     private val downloader: Downloader,
     private val kv: KeyValueStore,
 ) {
-    private val _status = MutableStateFlow<String?>(null)
-    val status: StateFlow<String?> = _status.asStateFlow()
+    private val _status = MutableStateFlow<RestoreStep?>(null)
+    val status: StateFlow<RestoreStep?> = _status.asStateFlow()
 
     fun storage(): File = Environment.getExternalStorageDirectory()
 
     fun target(r: RemoteFile, storage: File = storage()): File? = safeTarget(r.path, storage)
 
     fun isFirstPhase(r: RemoteFile, now: Long = System.currentTimeMillis()): Boolean {
-        val recent = r.mtime * 1000 > now - 30L * 24 * 3600 * 1000
-        val photo = r.path.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "heic", "webp")
-        val doc = r.path.startsWith("Documents/")
-        return (recent && photo) || doc
+        return r.mtime * 1000 > now - 30L * 24 * 3600 * 1000 || mediaTypeOf(r.path) == MediaType.DOC
     }
 
     suspend fun pending(firstPhase: Boolean): List<RemoteFile> =
-        remoteFiles.ofKind("file").filter { it.complete && (!firstPhase || isFirstPhase(it)) }
+        remoteFiles.ofKind("file").filter { it.complete && it.trashedAt == 0L && !it.path.startsWith("Apps/") && (!firstPhase || isFirstPhase(it)) && wanted(it) }
             .filter { t -> target(t)?.exists() == false }
+
+    private suspend fun wanted(r: RemoteFile) = kv.getLong(if (sourceOfPath(r.path) == Source.DOCUMENT) K_DOCS else K_GALLERY) != 0L
+
+    suspend fun choose(gallery: Boolean, docs: Boolean) {
+        kv.putLong(K_GALLERY, if (gallery) 1 else 0)
+        kv.putLong(K_DOCS, if (docs) 1 else 0)
+    }
 
     suspend fun run(firstPhase: Boolean, deadline: Long): Int = withContext(Dispatchers.IO) {
         val list = pending(firstPhase)
@@ -235,12 +247,13 @@ class RestoreAll @Inject constructor(
             if (System.currentTimeMillis() > deadline) break
             val t = target(r) ?: continue
             if (t.exists()) continue
-            _status.value = "${i + 1}/${list.size}: ${r.name}"
+            _status.value = RestoreStep(i, list.size, r.name)
             val tmp = File(t.parentFile, ".fb-" + t.name + ".part")
             try {
                 val res = downloader.download(r.chatId, r.ids(), tmp)
                 if (res.sha256 == r.sha256 && !t.exists() && tmp.renameTo(t)) {
                     if (r.mtime > 0) t.setLastModified(r.mtime * 1000)
+                    android.media.MediaScannerConnection.scanFile(ctx, arrayOf(t.path), null, null)
                     n++
                 } else {
                     tmp.delete()
@@ -261,6 +274,8 @@ class RestoreAll @Inject constructor(
     }
 
     private companion object {
+        const val K_GALLERY = "restore_gallery"
+        const val K_DOCS = "restore_docs"
         const val K_FIRST = "restore_first_done"
         const val K_ALL = "restore_all_done"
     }

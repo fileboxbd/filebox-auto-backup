@@ -1,0 +1,32 @@
+# Quick check of the v2 branch: unit tests and a debug build. Removed before merging.
+name: v2 check
+on:
+  push:
+    branches: [ v2 ]
+env:
+  TDLIB_COMMIT: 61f2c63ee8aa0020f00d1d937b3eefb47a466767
+concurrency:
+  group: v2-check
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/tdlib-prebuilt
+          key: tdlib-${{ env.TDLIB_COMMIT }}-ndk23-api26-v1
+          fail-on-cache-miss: true
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - run: chmod +x gradlew && ./gradlew --no-daemon :app:compileDebugKotlin 2>&1 | tee /tmp/k.log | grep -vE "^w: " | tail -150; exit ${PIPESTATUS[0]}
+      - run: ./gradlew --no-daemon testDebugUnitTest

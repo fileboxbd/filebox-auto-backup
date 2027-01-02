@@ -98,6 +98,7 @@ class BackupRunner @Inject constructor(
                 skippedForBudget = true // a big one may not fit; smaller ones still can
                 continue
             }
+            if (files.get(f.id)?.state == FileState.SKIPPED) continue // taken out of the queue meanwhile
             val file = File(folder.path, f.relPath)
             if (!file.isFile) {
                 files.update(f.copy(deletedLocally = true))

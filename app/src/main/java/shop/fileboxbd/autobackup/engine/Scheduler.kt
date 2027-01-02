@@ -113,8 +113,8 @@ class Scheduler @Inject constructor(
     }
 
     /** New phone restore: the first part on any network, the rest only on Wi-Fi. */
-    fun restoreAll(firstPhase: Boolean) {
-        val net = if (firstPhase) NetworkType.CONNECTED else NetworkType.UNMETERED
+    suspend fun restoreAll(firstPhase: Boolean) {
+        val net = if (firstPhase || kv.getLong(KEY_RESTORE_MOBILE) == 1L) NetworkType.CONNECTED else NetworkType.UNMETERED
         wm.enqueueUniqueWork(
             if (firstPhase) "restore-first" else "restore-all", ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<RestoreAllWorker>()
@@ -218,6 +218,7 @@ class Scheduler @Inject constructor(
         const val TAG_TIMED = "timed"
         const val TAG_MEDIA_TRIGGER = "media-trigger"
         const val KEY_FIRST = "first_phase"
+        const val KEY_RESTORE_MOBILE = "restore_on_mobile"
         const val KEY_NIGHT_CHARGING = "night_needs_charging"
 
         fun delayUntil(t: LocalTime, now: LocalDateTime = LocalDateTime.now()): Long {

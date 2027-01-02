@@ -1,5 +1,8 @@
 package shop.fileboxbd.autobackup.feature.files
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +15,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dagger.hilt.android.qualifiers.ApplicationContext
+import shop.fileboxbd.autobackup.core.caption.Caption
+import shop.fileboxbd.autobackup.core.kv.KeyValueStore
+import shop.fileboxbd.autobackup.telegram.GroupRepo
+import shop.fileboxbd.autobackup.telegram.IndexSync
+import shop.fileboxbd.autobackup.telegram.TransferProgress
+import shop.fileboxbd.autobackup.telegram.UploadSource
+import shop.fileboxbd.autobackup.telegram.Uploader
 import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.data.Item
 import shop.fileboxbd.autobackup.data.Library
@@ -37,6 +49,11 @@ class Shelf @Inject constructor(
     private val folderDao: CloudFolderDao,
     private val meta: MetaSync,
     private val bin: Bin,
+    @ApplicationContext private val ctx: Context,
+    private val uploader: Uploader,
+    private val groups: GroupRepo,
+    private val index: IndexSync,
+    private val kv: KeyValueStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val folders = folderDao.watch().stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -115,6 +132,36 @@ class Shelf @Inject constructor(
         }
     }
 
+    /** Files the person picked by hand, from any app that gives files. */
+    fun upload(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        work("${BanglaFormat.count(uris.size.toLong())} ফাইল উঠছে") {
+            var ok = 0
+            withContext(Dispatchers.IO) {
+                val dev = kv.getString("device_id") ?: "phone"
+                val chat = groups.ensureGroup().chatId
+                uris.forEachIndexed { n, u ->
+                    try {
+                        val src = PickedSource(ctx, u)
+                        val path = "Uploads/" + src.name
+                        val r = uploader.upload(src, path, "file", dev, chat) { p ->
+                            if (p is TransferProgress.Sending && p.total > 0) part = (n + ((p.part - 1) + p.done.toFloat() / p.total) / p.parts) / uris.size
+                        }
+                        if (r.verified) {
+                            index.record(Caption("file", dev, path, r.size, src.mtime, r.sha256, 1, r.parts.size), chat, r.parts.sortedBy { it.partNo }.map { it.messageId })
+                            ok++
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The others still go up; the count tells how many did.
+                    }
+                }
+            }
+            if (ok == uris.size) "${BanglaFormat.count(ok.toLong())} ফাইল উঠেছে।" else "${BanglaFormat.count((uris.size - ok).toLong())} ফাইল তোলা শেষ হয়নি। আবার চেষ্টা করুন।"
+        }
+    }
+
     fun star(l: List<Item>, on: Boolean) {
         val ids = l.mapNotNull { it.remote?.id }
         clear()
@@ -154,4 +201,24 @@ class Shelf @Inject constructor(
 
     /** The files stay; only the folder goes. */
     fun removeFolder(f: CloudFolder) = scope.launch { files.emptyFolder(f.id); folderDao.delete(f.id); meta.changed() }.let { }
+}
+
+/** A file from the system picker. Its bytes are copied to the cache part by part while going up. */
+private class PickedSource(private val ctx: Context, private val uri: Uri) : UploadSource {
+    override val name: String
+    override val size: Long
+    override val mtime: Long = System.currentTimeMillis() / 1000
+    override val localPath: String? = null
+
+    init {
+        var n: String? = null
+        var s = -1L
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst()) { n = it.getString(0); if (!it.isNull(1)) s = it.getLong(1) }
+        }
+        name = (n ?: uri.lastPathSegment ?: "file").replace('/', '_')
+        size = if (s >= 0) s else open().use { i -> val b = ByteArray(1 shl 16); var t = 0L; while (true) { val k = i.read(b); if (k < 0) break; t += k }; t }
+    }
+
+    override fun open() = ctx.contentResolver.openInputStream(uri) ?: error("closed")
 }

@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,28 +35,27 @@ import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.core.theme.BrandRed
 import shop.fileboxbd.autobackup.core.theme.LocalFileBoxColors
 
-/** Six-digit PIN pad. Calls [onPin] when six digits are in, then clears. */
+/** Six-digit PIN pad. Calls [onPin] when six digits are in, then clears. [dark] is for the vault's dark page. */
 @Composable
-fun PinPad(title: String, sub: String?, error: String?, onPin: (String) -> Unit, extra: (@Composable () -> Unit)? = null) {
+fun PinPad(title: String, sub: String?, error: String?, onPin: (String) -> Unit, dark: Boolean = false, extra: (@Composable () -> Unit)? = null) {
     val c = LocalFileBoxColors.current
+    val ink = if (dark) Color.White else c.text
+    val key = if (dark) Color(0xFF2A2C33) else c.card
     var pin by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = c.text)
-        if (sub != null) Muted(sub)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics { contentDescription = "${BanglaFormat.number(pin.length.toLong())}টি সংখ্যা দেওয়া হয়েছে" }) {
-            repeat(6) { i ->
-                Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) BrandRed else c.textMuted.copy(alpha = 0.3f)))
-            }
+        T(title, 22, Bold, ink, align = TextAlign.Center)
+        if (sub != null) T(sub, 15, color = if (dark) Color(0xFFC2C6CF) else c.textMuted, align = TextAlign.Center)
+        Row(horizontalArrangement = Arrangement.spacedBy(13.dp), modifier = Modifier.padding(vertical = 8.dp).semantics { contentDescription = "${BanglaFormat.number(pin.length.toLong())}টা সংখ্যা দেওয়া হয়েছে" }) {
+            repeat(6) { i -> Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) (if (dark) Color.White else BrandRed) else (if (dark) Color(0xFF5A5F6B) else c.track))) }
         }
-        if (error != null) Text(error, color = BrandRed, style = MaterialTheme.typography.bodyMedium)
-        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫")
-        keys.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (error != null) T(error, 15, Semi, if (dark) Color(0xFFFF8D9A) else c.red, align = TextAlign.Center)
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "<").chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 row.forEach { k ->
                     Box(
-                        Modifier.size(72.dp).clip(RoundedCornerShape(36.dp)).background(if (k.isEmpty()) c.background else c.card)
-                            .clickable(enabled = k.isNotEmpty()) {
-                                if (k == "⌫") pin = pin.dropLast(1) else if (pin.length < 6) {
+                        Modifier.size(72.dp).clip(RoundedCornerShape(26.dp)).background(if (k.isEmpty()) Color.Transparent else key)
+                            .clickable(enabled = k.isNotEmpty(), role = Role.Button) {
+                                if (k == "<") pin = pin.dropLast(1) else if (pin.length < 6) {
                                     pin += k
                                     if (pin.length == 6) {
                                         val p = pin
@@ -61,14 +63,11 @@ fun PinPad(title: String, sub: String?, error: String?, onPin: (String) -> Unit,
                                         onPin(p)
                                     }
                                 }
-                            }
-                            .semantics { contentDescription = if (k == "⌫") "মুছুন" else k },
+                            }.semantics { if (k.isNotEmpty()) contentDescription = if (k == "<") "মুছুন" else k },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            if (k == "⌫" || k.isEmpty()) k else BanglaFormat.number(k.toLong()),
-                            style = MaterialTheme.typography.headlineSmall, color = c.text,
-                        )
+                        if (k == "<") Icon(FbIcons.Erase, null, tint = ink, modifier = Modifier.size(26.dp))
+                        else if (k.isNotEmpty()) T(BanglaFormat.number(k.toLong()), 27, Semi, ink)
                     }
                 }
             }
@@ -103,5 +102,5 @@ fun BiometricButton(title: String, onOk: () -> Unit) {
     val ctx = LocalContext.current
     val act = ctx.findActivity() as? FragmentActivity ?: return
     if (!biometricAvailable(ctx)) return
-    QuietButton("আঙুলের ছাপ দিয়ে খুলুন") { askBiometric(act, title, onOk) }
+    Btn("আঙুলের ছাপ দিয়ে খুলুন", Kind.SOFT, Modifier, icon = FbIcons.Finger, small = true) { askBiometric(act, title, onOk) }
 }

@@ -1,4 +1,4 @@
-package shop.fileboxbd.autobackup.feature.papers
+package shop.fileboxbd.autobackup.feature.vault
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -24,18 +24,19 @@ import shop.fileboxbd.autobackup.core.format.BanglaFormat
 import shop.fileboxbd.autobackup.data.index.VaultItem
 import shop.fileboxbd.autobackup.vault.TooBigException
 import shop.fileboxbd.autobackup.vault.VaultRepo
+import shop.fileboxbd.autobackup.vault.categoryLabel
 import java.io.File
 import javax.inject.Inject
 
-enum class PapersStage { LOADING, START, NEW_PIN, SHOW_KEY, CONFIRM_KEY, RECOVER, LOCKED, OPEN }
+enum class VaultStage { LOADING, START, NEW_PIN, SHOW_KEY, CONFIRM_KEY, RECOVER, LOCKED, OPEN }
 
 @HiltViewModel
-class PapersViewModel @Inject constructor(
+class VaultViewModel @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val repo: VaultRepo,
     private val pins: PinStore,
 ) : ViewModel() {
-    var stage by mutableStateOf(PapersStage.LOADING); private set
+    var stage by mutableStateOf(VaultStage.LOADING); private set
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false); private set
     var recoveryCode by mutableStateOf(""); private set
@@ -49,16 +50,17 @@ class PapersViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { decide() }
-        viewModelScope.launch { LockState.papersOpen.collect { open -> if (!open && stage == PapersStage.OPEN) { close(); stage = PapersStage.LOCKED } } }
+        viewModelScope.launch { LockState.papersOpen.collect { open -> if (!open && stage == VaultStage.OPEN) { close(); stage = VaultStage.LOCKED } } }
     }
 
     private suspend fun decide() {
         biometric = pins.biometricOn()
+        waitingInTelegram = repo.inTelegram()
         stage = when {
-            !repo.isSetUp() -> PapersStage.START
-            !pins.isSet() -> PapersStage.NEW_PIN
-            LockState.papersOpen.value -> PapersStage.OPEN
-            else -> PapersStage.LOCKED
+            !repo.isSetUp() -> VaultStage.START
+            !pins.isSet() -> VaultStage.NEW_PIN
+            LockState.papersOpen.value -> VaultStage.OPEN
+            else -> VaultStage.LOCKED
         }
     }
 
@@ -66,11 +68,22 @@ class PapersViewModel @Inject constructor(
         val (k, code) = repo.newKey()
         newKey = k
         recoveryCode = code
-        stage = PapersStage.NEW_PIN
+        stage = VaultStage.NEW_PIN
     }
 
+    /** Papers already in Telegram from an earlier phone; they need the old key. */
+    var waitingInTelegram by mutableStateOf(0); private set
+
     fun startRecover() {
-        stage = PapersStage.RECOVER
+        error = null
+        stage = VaultStage.RECOVER
+    }
+
+    /** Back from the recovery page. */
+    fun backToStart() {
+        error = null
+        firstPin = null
+        viewModelScope.launch { decide() }
     }
 
     /** First entry, then the same again. */
@@ -89,7 +102,7 @@ class PapersViewModel @Inject constructor(
         viewModelScope.launch {
             pins.set(pin)
             firstPin = null
-            stage = if (newKey != null) PapersStage.SHOW_KEY else { LockState.openPapers(); PapersStage.OPEN }
+            stage = if (newKey != null) VaultStage.SHOW_KEY else { LockState.openPapers(); VaultStage.OPEN }
         }
     }
 
@@ -103,14 +116,14 @@ class PapersViewModel @Inject constructor(
             newKey = null
             error = null
             LockState.openPapers()
-            stage = PapersStage.OPEN
+            stage = VaultStage.OPEN
         } else {
             error = "মেলেনি। লিখে রাখা রিকভারি কি দেখে আবার দিন।"
         }
     }
 
     fun toConfirm() {
-        stage = PapersStage.CONFIRM_KEY
+        stage = VaultStage.CONFIRM_KEY
     }
 
     fun recover(code: String) {
@@ -119,11 +132,12 @@ class PapersViewModel @Inject constructor(
             val ok = runCatching { repo.restore(code) }.getOrDefault(false)
             busy = false
             if (!ok) {
-                error = "রিকভারি কি মেলেনি। প্রতিটি অক্ষর মিলিয়ে দেখুন।"
+                error = "রিকভারি কি মেলেনি। প্রতিটা অক্ষর মিলিয়ে দেখুন।"
                 return@launch
             }
             error = null
-            stage = if (pins.isSet()) { LockState.openPapers(); PapersStage.OPEN } else PapersStage.NEW_PIN
+            firstPin = null
+            stage = VaultStage.NEW_PIN // whoever has the key may choose a new PIN
         }
     }
 
@@ -138,7 +152,7 @@ class PapersViewModel @Inject constructor(
                 error = null
                 LockState.openPapers()
                 LockState.unlockApp()
-                stage = PapersStage.OPEN
+                stage = VaultStage.OPEN
                 runCatching { repo.importFromIndex() }
             } else {
                 error = "PIN মেলেনি।"
@@ -149,7 +163,7 @@ class PapersViewModel @Inject constructor(
     fun unlockedByBiometric() {
         LockState.openPapers()
         LockState.unlockApp()
-        stage = PapersStage.OPEN
+        stage = VaultStage.OPEN
     }
 
     fun changeBiometric(on: Boolean) {
@@ -163,7 +177,7 @@ class PapersViewModel @Inject constructor(
         viewModelScope.launch {
             busy = true
             error = try {
-                repo.add(uri, title.ifBlank { "কাগজ" }, category, expiresOn)
+                repo.add(uri, title.ifBlank { categoryLabel(category) }, category, expiresOn)
                 adding = false
                 null
             } catch (e: TooBigException) {
