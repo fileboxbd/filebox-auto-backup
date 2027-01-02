@@ -77,6 +77,12 @@ interface RemoteFileDao {
     @Query("SELECT * FROM remote_file WHERE sha256 = :sha ORDER BY seen_at DESC LIMIT 1")
     suspend fun bySha(sha: String): RemoteFile?
 
+    @Query("SELECT * FROM remote_file WHERE sha256 = :sha")
+    suspend fun allOfSha(sha: String): List<RemoteFile>
+
+    @Query("SELECT * FROM remote_file WHERE sha256 = :sha AND path = :path LIMIT 1")
+    suspend fun atPath(sha: String, path: String): RemoteFile?
+
     @Query("SELECT * FROM remote_file WHERE id = :id")
     suspend fun get(id: Long): RemoteFile?
 

@@ -51,7 +51,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -92,6 +95,10 @@ sealed interface Fetch {
     data object Failed : Fetch
 }
 
+data class Coverage(val total: Int, val up: Int) {
+    val left: Int get() = (total - up).coerceAtLeast(0)
+}
+
 /** A document being opened inside the app. */
 sealed interface DocState {
     data class Loading(val p: Float) : DocState
@@ -110,6 +117,11 @@ class FilesViewModel @Inject constructor(
     private val thumbs: RemoteThumbs,
     private val device: WaDevice,
     private val deleter: shop.fileboxbd.autobackup.restore.BackupDeleter,
+    private val local: shop.fileboxbd.autobackup.data.db.FileDao,
+    private val scanner: shop.fileboxbd.autobackup.scan.FolderScanner,
+    private val wa: shop.fileboxbd.autobackup.whatsapp.WaRepo,
+    private val scheduler: shop.fileboxbd.autobackup.engine.Scheduler,
+    private val budget: shop.fileboxbd.autobackup.engine.DataBudget,
 ) : ViewModel() {
     val selected = androidx.compose.runtime.mutableStateListOf<Long>()
     var note by mutableStateOf<String?>(null)
@@ -122,6 +134,50 @@ class FilesViewModel @Inject constructor(
     var syncing by mutableStateOf(false); private set
     var syncNote by mutableStateOf<String?>(null); private set
     val fetches = mutableStateMapOf<Long, Fetch>()
+    /** On the phone and already up, for gallery and documents. */
+    val onPhone = local.watchOnPhone()
+        .map { all ->
+            all.filter { it.state != "SKIPPED" }.groupBy { sourceOfPath(it.path) }
+                .mapValues { (_, l) -> Coverage(l.size, l.count { it.state == "VERIFIED" }) }
+        }
+        .conflate().flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    var waCoverage by mutableStateOf<Coverage?>(null); private set
+    var why by mutableStateOf<String?>(null); private set
+    var counting by mutableStateOf(true); private set
+
+    /** Looks at the phone again, so the count is of what is there now. */
+    suspend fun count(first: Boolean) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (first && device.hasFolderAccess()) runCatching { scanner.ensureDefaults(); scanner.scan() }
+            var total = 0
+            var left = 0
+            for (app in WaApp.entries) for (root in WaLayout.mediaRoots(app, device.storage)) {
+                total += WaLayout.mediaFiles(root).size
+                left += wa.pendingMedia(app, root).size
+            }
+            waCoverage = Coverage(total, total - left)
+        }
+        why = when {
+            !device.hasFolderAccess() -> "ফোল্ডার পড়ার অনুমতি নেই। সেটিংস থেকে অনুমতি দিন।"
+            shop.fileboxbd.autobackup.engine.Progress.paused.value -> "ব্যাকআপ থামানো আছে।"
+            device.onMeteredNetwork() && !budget.mobileOn() -> "Wi-Fi পেলে উঠবে। মোবাইল ডেটায় ব্যাকআপ বন্ধ রাখা আছে।"
+            device.onMeteredNetwork() && !budget.allows(5L * 1024 * 1024) -> "আজকের মোবাইল ডেটার সীমা শেষ। Wi-Fi দিলে সব একবারে উঠবে।"
+            device.onMeteredNetwork() -> "মোবাইল ডেটায় প্রতিদিন অল্প করে ওঠে, বড় ভিডিও বাদ থাকে। Wi-Fi দিলে সব উঠবে।"
+            else -> null
+        }
+        counting = false
+    }
+
+    fun sendAll() {
+        viewModelScope.launch {
+            shop.fileboxbd.autobackup.engine.Progress.setPaused(false)
+            local.retryProblems()
+            scheduler.runNow()
+            note = "বাকিগুলো উঠতে শুরু করছে। অ্যাপ বন্ধ করলেও চলবে।"
+        }
+    }
+
     val docs = mutableStateMapOf<Long, DocState>()
     val results = q.debounce(250).flatMapLatest { dao.search(it, 20000) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -164,8 +220,8 @@ class FilesViewModel @Inject constructor(
     fun anyLocal(r: RemoteFile): File? {
         val f = if (r.kind == "wa_media") {
             val app = WaApp.of(r.path.substringBefore('/')) ?: return null
-            val root = WaLayout.findRoot(app, device.storage) ?: return null
-            File(root, r.path.substringAfter('/'))
+            val rel = r.path.substringAfter('/')
+            WaLayout.mediaRoots(app, device.storage).map { File(it, rel) }.firstOrNull { it.isFile } ?: return null
         } else {
             File(device.storage, r.path)
         }
@@ -293,6 +349,7 @@ fun FilesScreen(startSource: String? = null, onChats: () -> Unit = {}, vm: Files
             Choice("সব", vm.source == null) { vm.source = null }
             Source.entries.forEach { s -> Choice(s.label, vm.source == s) { vm.source = s } }
         }
+        CoverageCard(vm)
         if (vm.source == Source.WHATSAPP) {
             FbCard(onClick = onChats) {
                 Body("চ্যাট ব্যাকআপ খুঁজছেন?")
@@ -362,6 +419,40 @@ fun FilesScreen(startSource: String? = null, onChats: () -> Unit = {}, vm: Files
     ask?.let { items ->
         val onPhone = vm.phoneFiles(items).isNotEmpty()
         DeleteDialog(items.size, onPhone, onBackup = { doDelete(items, false); ask = null }, onBoth = { doDelete(items, true); ask = null }) { ask = null }
+    }
+}
+
+/** Says plainly how many files the phone has, how many are up, and what the rest wait for. */
+@Composable
+private fun CoverageCard(vm: FilesViewModel) {
+    val phone by vm.onPhone.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        vm.count(first = true)
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            vm.count(first = false)
+        }
+    }
+    val wa = vm.waCoverage ?: Coverage(0, 0)
+    val cov = when (val s = vm.source) {
+        null -> Coverage(phone.values.sumOf { it.total } + wa.total, phone.values.sumOf { it.up } + wa.up)
+        Source.WHATSAPP -> wa
+        else -> phone[s] ?: Coverage(0, 0)
+    }
+    FbCard {
+        if (vm.counting) {
+            Muted("ফোনের সব ফাইল গোনা হচ্ছে…")
+            return@FbCard
+        }
+        Body("ফোনে ${BanglaFormat.count(cov.total.toLong())}, উঠেছে ${BanglaFormat.count(cov.up.toLong())}, বাকি ${BanglaFormat.count(cov.left.toLong())}")
+        if (cov.total > 0) LinearProgressIndicator(progress = { cov.up.toFloat() / cov.total }, color = if (cov.left == 0) Safe else BrandRed, modifier = Modifier.fillMaxWidth())
+        if (cov.left == 0) {
+            Text("কিছুই বাকি নেই।", color = Safe, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            vm.why?.let { Muted(it) }
+            QuietButton("বাকিগুলো এখনই তুলুন") { vm.sendAll() }
+        }
+        if (vm.source == Source.GALLERY) Muted("WhatsApp-এর ছবি এই হিসাবে নেই, সেগুলো WhatsApp ফোল্ডারে। ফোনের গ্যালারি দুটো একসঙ্গে গোনে।")
     }
 }
 

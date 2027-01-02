@@ -1,5 +1,8 @@
 package shop.fileboxbd.autobackup.scan
 
+import kotlinx.coroutines.sync.withLock
+import shop.fileboxbd.autobackup.core.media.MediaType
+import shop.fileboxbd.autobackup.core.media.mediaTypeOf
 import android.os.Environment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +36,8 @@ class FolderScanner @Inject constructor(
             SourceFolder(kind = "camera", path = File(storage, "DCIM/Camera").path, enabled = true, rule = "any"),
             // Every photo and video the gallery shows, wherever it sits (owner, 29 Dec: 800 in the gallery, 400 up).
             SourceFolder(kind = "gallery", path = GALLERY, enabled = true, rule = "any"),
+            // PDF, Word and other documents wherever they sit, Download included (owner, 2 Jan: nothing may be left out).
+            SourceFolder(kind = "alldocs", path = ALL_DOCS, enabled = folders.all().firstOrNull { it.kind == "document" }?.enabled ?: true, rule = "any"),
             SourceFolder(kind = "wa_chat", path = "whatsapp:chat", enabled = true, rule = "any"),
             SourceFolder(kind = "wa_media", path = "whatsapp:media", enabled = true, rule = "any"),
             SourceFolder(kind = "screenshot", path = File(storage, "Pictures/Screenshots").path, enabled = true, rule = "any"),
@@ -55,12 +60,18 @@ class FolderScanner @Inject constructor(
     }
 
     /** Walks every enabled folder; new files become FOUND, changed ones CHANGED, gone ones are marked. */
-    suspend fun scan(now: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+    suspend fun scan(now: Long = System.currentTimeMillis()): Int = lock.withLock { withContext(Dispatchers.IO) {
         var found = 0
         val all = folders.all()
         // Pictures holds Screenshots, which is its own folder: walk each file only once.
         val ownPaths = all.map { File(it.path).absolutePath }.toSet()
-        all.firstOrNull { it.kind == "gallery" && it.enabled }?.let { found += scanGallery(it, all, now) }
+        val gallery = all.firstOrNull { it.kind == "gallery" && it.enabled }
+        val docs = all.firstOrNull { it.kind == "alldocs" && it.enabled }
+        if (gallery != null || docs != null) {
+            val (media, documents) = everywhere()
+            gallery?.let { found += scanList(it, media, all, now) }
+            docs?.let { found += scanList(it, documents, all, now) }
+        }
         for (folder in all.filter { it.enabled && it.kind in SCANNED_KINDS }) {
             val dir = File(folder.path)
             val known = files.inFolder(folder.id).associateBy { it.relPath }
@@ -92,26 +103,50 @@ class FolderScanner @Inject constructor(
             }
         }
         found
-    }
+    } }
 
     /**
-     * Photos and videos from the phone's media list that no other folder covers. WhatsApp's own
-     * media goes through WhatsApp backup, and files this app brought back are left out.
+     * Photos, videos and sound, and documents, from two places together: the phone's media list, which can be
+     * out of date, and the folders themselves. App caches (hidden or marked .nomedia) are not gone into.
      */
-    private suspend fun scanGallery(folder: SourceFolder, all: List<SourceFolder>, now: Long): Int {
+    private fun everywhere(): Pair<Set<String>, Set<String>> {
+        val media = LinkedHashSet<String>()
+        val docs = LinkedHashSet<String>()
+        val uri = android.provider.MediaStore.Files.getContentUri("external")
+        val type = android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DATA, type), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val path = c.getString(0) ?: continue
+                    val t = c.getInt(1)
+                    if (t == android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE || t == android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) media += path
+                    else if (mediaTypeOf(path) == MediaType.DOC) docs += path
+                }
+            }
+        }
+        val root = Environment.getExternalStorageDirectory()
+        val android = File(root, "Android")
+        root.walkTopDown()
+            .onEnter { it == root || (it != android && !it.name.startsWith(".") && !File(it, ".nomedia").exists()) }
+            .onFail { _, _ -> }
+            .filter { it.isFile }
+            .forEach { f ->
+                when (mediaTypeOf(f.name)) {
+                    MediaType.PHOTO, MediaType.VIDEO, MediaType.AUDIO -> media += f.path
+                    MediaType.DOC -> docs += f.path
+                    MediaType.OTHER -> Unit
+                }
+            }
+        return media to docs
+    }
+
+    /** Files of [paths] that no other ticked folder covers. WhatsApp's own go through WhatsApp backup. */
+    private suspend fun scanList(folder: SourceFolder, paths: Set<String>, all: List<SourceFolder>, now: Long): Int {
         val covered = all.filter { it.enabled && it.kind in SCANNED_KINDS }.map { File(it.path).absolutePath + "/" }
         val skip = listOf("/Android/media/com.whatsapp", "/Android/data/", "/WhatsApp/", "/WhatsApp Business/", "/Download/FileBox Restore/")
         val known = files.inFolder(folder.id).associateBy { it.relPath }
         val seen = HashSet<String>()
         var found = 0
-        val uri = android.provider.MediaStore.Files.getContentUri("external")
-        val cols = arrayOf(android.provider.MediaStore.MediaColumns.DATA)
-        val sel = "${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE} IN (" +
-            "${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
-        val paths = ArrayList<String>()
-        runCatching {
-            ctx.contentResolver.query(uri, cols, sel, null, null)?.use { c -> while (c.moveToNext()) c.getString(0)?.let { paths += it } }
-        }
         for (p in paths) {
             if (covered.any { p.startsWith(it) } || skip.any { p.contains(it) }) continue
             if (p.split('/').any { it.startsWith(".") }) continue
@@ -138,7 +173,11 @@ class FolderScanner @Inject constructor(
         return found
     }
 
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
     private companion object {
+        /** The storage root again, written differently because paths are unique in the table. */
+        const val ALL_DOCS = "/./"
         const val KEY_MOBILE_MIGRATION = "folders_mobile_v1"
         /** Root, so that a gallery file's path works for both phone memory and SD card. */
         const val GALLERY = "/"

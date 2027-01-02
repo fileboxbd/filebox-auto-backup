@@ -28,7 +28,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** CONNECTING: Telegram had not opened yet, which is not a logout. */
-enum class RunOutcome { DONE, MORE, CONNECTING, WAIT_WIFI, BUDGET_USED, LOGGED_OUT, NO_PERMISSION, FLOOD_WAIT, NO_SPACE }
+enum class RunOutcome { DONE, BUSY, RETRY_LATER, MORE, CONNECTING, WAIT_WIFI, BUDGET_USED, LOGGED_OUT, NO_PERMISSION, FLOOD_WAIT, NO_SPACE }
 
 /**
  * One slice of backup work. A worker gets about 10 minutes, so this stops at [deadline],
@@ -48,7 +48,15 @@ class BackupRunner @Inject constructor(
     private val kv: KeyValueStore,
     private val index: shop.fileboxbd.autobackup.telegram.IndexSync,
 ) {
-    suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome = withContext(Dispatchers.IO) {
+    private val running = kotlinx.coroutines.sync.Mutex()
+
+    /** Two jobs at once would send the same files twice, so the second one steps back. */
+    suspend fun run(deadline: Long, scanFirst: Boolean = true): RunOutcome {
+        if (!running.tryLock()) return RunOutcome.BUSY
+        return try { slice(deadline, scanFirst) } finally { running.unlock() }
+    }
+
+    private suspend fun slice(deadline: Long, scanFirst: Boolean): RunOutcome = withContext(Dispatchers.IO) {
         if (!device.hasFolderAccess()) return@withContext RunOutcome.NO_PERMISSION
         when (td.awaitReady()) {
             TdReady.READY -> Unit
@@ -67,6 +75,7 @@ class BackupRunner @Inject constructor(
         val dev = kv.getString("device_id") ?: java.util.UUID.randomUUID().toString().take(8).also { kv.putString("device_id", it) }
         val byId = folders.all().associateBy { it.id }
         val storage = Environment.getExternalStorageDirectory()
+        repairList(byId, storage, chatId, dev)
         val queue = files.pending(System.currentTimeMillis(), QUEUE)
             .mapNotNull { f -> byId[f.folderId]?.let { f to it } }
             .sortedBy { (f, folder) -> Priority.rank(folder.kind, f.relPath) }
@@ -100,6 +109,7 @@ class BackupRunner @Inject constructor(
                     files.update(f.copy(state = FileState.RETRY_WAIT, nextTryAt = System.currentTimeMillis() + wait * 1000L, lastError = "flood"))
                     return@withContext RunOutcome.FLOOD_WAIT
                 }
+                if (e.code == 401) return@withContext RunOutcome.CONNECTING
                 failed(f, e.message)
             } catch (e: NoSpaceException) {
                 files.update(f.copy(state = FileState.QUEUED))
@@ -117,8 +127,32 @@ class BackupRunner @Inject constructor(
             skippedForWifi -> RunOutcome.WAIT_WIFI
             // The queue is read 500 at a time: if more wait, the next slice goes on at once.
             queue.size >= QUEUE && files.pending(System.currentTimeMillis(), 1).isNotEmpty() -> RunOutcome.MORE
+            files.waitingRetry() > 0 -> RunOutcome.RETRY_LATER
             else -> RunOutcome.DONE
         }
+    }
+
+    private fun relOf(file: File, storage: File) =
+        runCatching { file.relativeTo(storage).invariantSeparatorsPath }.getOrDefault(file.name)
+
+    /**
+     * Once: files marked safe earlier but missing from the list people see are put back in it,
+     * and any without a real copy in Telegram are sent again.
+     */
+    private suspend fun repairList(byId: Map<Long, shop.fileboxbd.autobackup.data.db.SourceFolder>, storage: File, chatId: Long, dev: String) {
+        if (kv.getLong(KEY_REPAIRED) != null) return
+        for (f in files.allVerified()) {
+            val folder = byId[f.folderId] ?: continue
+            val sha = f.sha256 ?: continue
+            val parts = remote.ofFile(f.id).filter { it.target == "tg_main" && it.sha256 == sha }.distinctBy { it.partNo }
+            if (parts.isEmpty() || parts.size != parts.first().partTotal) {
+                if (!f.deletedLocally) files.update(f.copy(state = FileState.FOUND, attempts = 0, nextTryAt = 0))
+                continue
+            }
+            val cap = shop.fileboxbd.autobackup.core.caption.Caption("file", dev, relOf(File(folder.path, f.relPath), storage), f.size, f.mtime / 1000, sha, 1, parts.size)
+            index.recordIfMissing(cap, chatId, parts.sortedBy { it.partNo }.map { it.messageId })
+        }
+        kv.putLong(KEY_REPAIRED, 1)
     }
 
     private suspend fun backupOne(f: LocalFile, file: File, storage: File, chatId: Long, dev: String, metered: Boolean, kind: String = "") {
@@ -127,14 +161,19 @@ class BackupRunner @Inject constructor(
         val sha = Hasher.sha256(file)
         files.update(f.copy(size = size, mtime = mtime, sha256 = sha, state = FileState.UPLOADING))
         val now = System.currentTimeMillis()
-        val existing = remote.bySha(sha)
+        val existing = remote.bySha(sha).distinctBy { it.partNo }
+        val path = relOf(file, storage)
+        val caption = shop.fileboxbd.autobackup.core.caption.Caption("file", dev, path, size, mtime / 1000, sha, 1, maxOf(1, existing.size))
         if (existing.isNotEmpty()) {
             // Already in the group: only a new reference.
             remote.insertAll(existing.map { it.copy(id = 0, fileId = f.id, verifiedAt = now) })
+            index.recordIfMissing(caption, chatId, existing.map { it.messageId })
         } else if (index.linkFromIndex(f.id, sha, now)) {
             // Found in the group's list (after a reinstall): nothing to send again.
+            val parts = remote.ofFile(f.id).filter { it.target == "tg_main" }.distinctBy { it.partNo }
+            index.recordIfMissing(caption.copy(partTotal = maxOf(1, parts.size)), chatId, parts.map { it.messageId })
         } else {
-            val rel = runCatching { file.relativeTo(storage).invariantSeparatorsPath }.getOrDefault(file.name)
+            val rel = path
             val r = try {
                 uploader.upload(FileSource(file), rel, "file", dev, chatId) { p ->
                     val frac = when (p) {
@@ -167,7 +206,8 @@ class BackupRunner @Inject constructor(
     private suspend fun failed(f: LocalFile, why: String?) {
         val attempts = f.attempts + 1
         val state = if (attempts >= MAX_ATTEMPTS) FileState.STUCK else FileState.RETRY_WAIT
-        val backoff = 15L * 60 * 1000 * attempts
+        // Never given up for good: after five tries it is tried again twice a day.
+        val backoff = if (attempts >= MAX_ATTEMPTS) 12L * 3600 * 1000 else 15L * 60 * 1000 * attempts
         files.update(f.copy(state = state, attempts = attempts, nextTryAt = System.currentTimeMillis() + backoff, lastError = why?.take(200)))
     }
 
@@ -178,5 +218,6 @@ class BackupRunner @Inject constructor(
         const val KEY_LAST_RUN = "last_backup_run"
         private const val MAX_ATTEMPTS = 5
         private const val QUEUE = 500
+        private const val KEY_REPAIRED = "list_repaired_v1"
     }
 }

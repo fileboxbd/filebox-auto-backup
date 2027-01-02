@@ -69,7 +69,7 @@ class WhatsAppViewModel @Inject constructor(
                         app = app,
                         installed = device.installed(app),
                         info = root?.let { WaLayout.info(it) },
-                        pendingMedia = root?.let { repo.pendingMedia(app, it).size } ?: 0,
+                        pendingMedia = if (access) WaLayout.mediaRoots(app, device.storage).sumOf { repo.pendingMedia(app, it).size } else 0,
                         phone = repo.phone(app),
                     )
                 }
@@ -107,9 +107,15 @@ class WhatsAppViewModel @Inject constructor(
     }
 
     fun uploadMedia(app: WaApp) = act {
-        val n = repo.uploadMedia(app, rootOf(app), onStatus = ::show)
-        good = true
-        message = if (n == 0) "সব মিডিয়া আগেই উঠে আছে।" else "${BanglaFormat.count(n.toLong())} মিডিয়া ফাইল দেখা হয়েছে ও উঠেছে।"
+        val roots = WaLayout.mediaRoots(app, device.storage)
+        val n = roots.sumOf { repo.uploadMedia(app, it, onStatus = ::show) }
+        val left = withContext(Dispatchers.IO) { roots.sumOf { repo.pendingMedia(app, it).size } }
+        good = left == 0
+        message = when {
+            n == 0 -> "সব মিডিয়া আগেই উঠে আছে।"
+            left == 0 -> "${BanglaFormat.count(n.toLong())} মিডিয়া ফাইল উঠেছে।"
+            else -> "${BanglaFormat.count((n - left).toLong())} উঠেছে, ${BanglaFormat.count(left.toLong())} বাকি। বাকিগুলো নিজে নিজে আবার চেষ্টা হবে।"
+        }
     }
 
     fun syncFromTelegram() = act {

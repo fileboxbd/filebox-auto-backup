@@ -95,10 +95,15 @@ class Uploader @Inject constructor(
         thumb: Triple<java.io.File, Int, Int>? = null,
     ): UploadedPart {
         var attempt = 0
+        var preview = thumb
         while (true) {
             try {
-                return sendOnce(chatId, path, caption, partNo, total, len, onProgress, thumb)
+                return sendOnce(chatId, path, caption, partNo, total, len, onProgress, preview)
             } catch (e: TdException) {
+                if (e.code == 400 && preview != null) {
+                    preview = null // maybe only the small preview was refused
+                    continue
+                }
                 val wait = e.retryAfter
                 if (wait == null || attempt >= MAX_FLOOD_RETRIES) throw e
                 attempt++

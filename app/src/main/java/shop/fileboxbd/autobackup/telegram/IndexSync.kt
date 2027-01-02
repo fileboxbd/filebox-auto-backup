@@ -59,6 +59,11 @@ class IndexSync @Inject constructor(
             SyncResult(items.size, n, re)
         }
 
+    /** Lists [cap]'s path too when its content is already in the group (the same photo in two folders). */
+    suspend fun recordIfMissing(cap: Caption, chatId: Long, messageIds: List<Long>) {
+        if (messageIds.isNotEmpty() && remoteFiles.atPath(cap.sha256, cap.path) == null) record(cap, chatId, messageIds)
+    }
+
     /** Called right after an upload so the files screen sees it without a full scan. */
     suspend fun record(cap: Caption, chatId: Long, messageIds: List<Long>) {
         upsert(cap.copy(part = 1), chatId, messageIds, System.currentTimeMillis())

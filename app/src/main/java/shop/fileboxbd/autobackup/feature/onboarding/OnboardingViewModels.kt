@@ -67,6 +67,7 @@ class FoldersViewModel @Inject constructor(
 
     private fun size(f: SourceFolder): FolderSize {
         if (f.kind == "gallery") return gallerySize()
+        if (f.kind == "alldocs") return FolderSize(0, 0) // counted on the files screen
         val dir = when (f.kind) {
             "wa_chat" -> WaApp.entries.firstNotNullOfOrNull { WaLayout.findRoot(it, device.storage) }?.let { File(it, WaLayout.DATABASES) }
             "wa_media" -> WaApp.entries.firstNotNullOfOrNull { WaLayout.findRoot(it, device.storage) }?.let { File(it, WaLayout.MEDIA) }

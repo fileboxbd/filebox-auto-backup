@@ -6,10 +6,10 @@ import java.io.File
 enum class MediaType { PHOTO, VIDEO, AUDIO, DOC, OTHER }
 
 fun mediaTypeOf(name: String): MediaType = when (name.substringAfterLast('.', "").lowercase()) {
-    "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp" -> MediaType.PHOTO
-    "mp4", "mkv", "mov", "3gp", "webm", "avi", "m4v" -> MediaType.VIDEO
-    "mp3", "m4a", "aac", "ogg", "opus", "wav", "amr", "flac" -> MediaType.AUDIO
-    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt" -> MediaType.DOC
+    "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "avif", "jfif", "dng", "tif", "tiff" -> MediaType.PHOTO
+    "mp4", "mkv", "mov", "3gp", "webm", "avi", "m4v", "3gpp", "mpg", "mpeg", "flv", "wmv" -> MediaType.VIDEO
+    "mp3", "m4a", "aac", "ogg", "opus", "wav", "amr", "flac", "wma", "mid" -> MediaType.AUDIO
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt", "ods", "odp", "epub" -> MediaType.DOC
     else -> MediaType.OTHER
 }
 
@@ -46,7 +46,7 @@ fun labelOf(kind: String, name: String): String = when (kind) {
 fun kindLabel(kind: String, path: String): String = when (kind) {
     "wa_chat" -> "WhatsApp চ্যাট"
     "wa_media" -> "WhatsApp-এর ছবি, ভিডিও, ভয়েস"
-    "document" -> "ডকুমেন্ট"
+    "document", "alldocs" -> "ডকুমেন্ট"
     "download" -> "ডাউনলোড ফোল্ডার"
     "telegram" -> "Telegram-এর ফাইল"
     "custom" -> File(path).name

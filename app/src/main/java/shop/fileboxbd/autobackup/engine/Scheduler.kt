@@ -134,13 +134,13 @@ class Scheduler @Inject constructor(
     }
 
     /** The next slice of a long backup. */
-    fun continueSoon(long: Boolean) {
+    fun continueSoon(long: Boolean, delaySeconds: Long = 30) {
         wm.enqueueUniqueWork(
             "continue", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<BackupWorker>()
                 .setConstraints(online)
                 .setInputData(Data.Builder().putBoolean(KEY_LONG, long).build())
-                .setInitialDelay(30, TimeUnit.SECONDS)
+                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build(),
         )

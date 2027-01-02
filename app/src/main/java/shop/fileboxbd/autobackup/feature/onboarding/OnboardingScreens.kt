@@ -62,11 +62,11 @@ private data class FolderGroup(val label: String, val note: String?, val rows: L
 private fun folderGroups(list: List<SourceFolder>): List<FolderGroup> {
     val gallery = list.filter { it.kind in GALLERY_KINDS }
     val wa = list.filter { it.kind == "wa_chat" || it.kind == "wa_media" }
-    val docs = list.filter { it.kind == "document" }
+    val docs = list.filter { it.kind == "document" || it.kind == "alldocs" }
     return listOf(
         FolderGroup("গ্যালারি", "ফোনের সব ছবি, ভিডিও, স্ক্রিনশট আর রেকর্ডিং", gallery),
         FolderGroup("WhatsApp", "চ্যাট, ছবি, ভিডিও আর ভয়েস", wa),
-        FolderGroup("ডকুমেন্ট", "ফোনের Documents ফোল্ডার", docs),
+        FolderGroup("ডকুমেন্ট", "ফোনের যেকোনো জায়গার PDF, Word, Excel", docs),
     ).filter { it.rows.isNotEmpty() } + (list - gallery.toSet() - wa.toSet() - docs.toSet()).map { FolderGroup(folderName(it), null, listOf(it)) }
 }
 

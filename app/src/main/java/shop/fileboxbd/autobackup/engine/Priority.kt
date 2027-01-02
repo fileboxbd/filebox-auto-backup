@@ -7,7 +7,7 @@ object Priority {
     fun isVideo(name: String) = name.substringAfterLast('.', "").lowercase() in video
 
     fun rank(kind: String, name: String): Int = when {
-        kind == "document" -> 0
+        kind == "document" || kind == "alldocs" -> 0
         kind == "wa_chat" -> 1
         isVideo(name) -> 9
         kind == "camera" || kind == "screenshot" -> 2

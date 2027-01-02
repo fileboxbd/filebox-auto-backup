@@ -24,6 +24,8 @@ interface FolderDao {
 
 data class KindCount(val kind: String, val count: Int)
 
+data class PathState(val path: String, val state: String)
+
 data class Totals(val files: Int, val bytes: Long)
 
 @Dao
@@ -45,7 +47,7 @@ interface FileDao {
         "SELECT local_file.* FROM local_file JOIN source_folder ON source_folder.id = local_file.folder_id " +
             "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0 AND " +
             "(local_file.state IN ('FOUND','HASHED','QUEUED','UPLOADING','CHANGED') OR " +
-            "(local_file.state = 'RETRY_WAIT' AND local_file.next_try_at <= :now)) " +
+            "(local_file.state IN ('RETRY_WAIT', 'STUCK') AND local_file.next_try_at <= :now)) " +
             "ORDER BY local_file.mtime DESC LIMIT :limit",
     )
     suspend fun pending(now: Long, limit: Int): List<LocalFile>
@@ -68,6 +70,20 @@ interface FileDao {
             "WHERE local_file.state = 'VERIFIED' GROUP BY source_folder.kind",
     )
     fun watchByKind(): Flow<List<KindCount>>
+
+    /** Every file of the ticked folders still on the phone, for the "how many are left" count. */
+    @Query(
+        "SELECT local_file.rel_path AS path, local_file.state AS state FROM local_file " +
+            "JOIN source_folder ON source_folder.id = local_file.folder_id " +
+            "WHERE source_folder.enabled = 1 AND local_file.deleted_locally = 0",
+    )
+    fun watchOnPhone(): Flow<List<PathState>>
+
+    @Query("SELECT * FROM local_file WHERE state = 'VERIFIED' AND sha256 IS NOT NULL")
+    suspend fun allVerified(): List<LocalFile>
+
+    @Query("SELECT COUNT(*) FROM local_file WHERE state = 'RETRY_WAIT' AND deleted_locally = 0")
+    suspend fun waitingRetry(): Int
 
     @Query("SELECT * FROM local_file WHERE state = 'STUCK' ORDER BY mtime DESC LIMIT 50")
     fun watchStuck(): Flow<List<LocalFile>>

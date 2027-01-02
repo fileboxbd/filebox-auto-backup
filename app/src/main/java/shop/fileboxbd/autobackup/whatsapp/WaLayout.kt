@@ -33,6 +33,15 @@ object WaLayout {
         return candidates.maxByOrNull { newestMsgstore(it)?.mtime ?: -1 }
     }
 
+    /** Every place this app keeps media; an old folder can still hold files after WhatsApp moved. */
+    fun mediaRoots(app: WaApp, storage: File): List<File> =
+        listOf(app.newRoot(storage), app.oldRoot(storage)).filter { mediaDirs(it).isNotEmpty() }
+
+    /** Media/, and a second account's own accounts/<id>/Media/. */
+    private fun mediaDirs(root: File): List<String> =
+        (listOf(MEDIA) + (File(root, "accounts").listFiles()?.map { "accounts/${it.name}/$MEDIA" } ?: emptyList()))
+            .filter { File(root, it).isDirectory }
+
     fun info(root: File): WaBackupInfo {
         val newest = newestMsgstore(root)
         val ext = newest?.rel?.substringAfterLast('.', "")?.takeIf { it.startsWith("crypt") }
@@ -61,7 +70,10 @@ object WaLayout {
     fun chatFiles(root: File): List<WaFile> = (list(root, DATABASES) + list(root, BACKUPS)).sortedBy { it.rel }
 
     /** Media without .Statuses, .trash, thumbnails and temporary files (section 8.5). */
-    fun mediaFiles(root: File): List<WaFile> = list(root, MEDIA, skipHidden = true).sortedBy { it.rel }
+    fun mediaFiles(root: File): List<WaFile> = mediaDirs(root)
+        .flatMap { list(root, it, skipHidden = true) }
+        .filter { it.size > 0 } // Telegram refuses empty files
+        .sortedBy { it.rel }
 
     /** Names, sizes and times of Databases/ and Backups/, hashed. Same value means nothing changed. */
     fun fingerprint(root: File): String {

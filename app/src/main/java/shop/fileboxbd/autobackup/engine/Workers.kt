@@ -56,10 +56,15 @@ class BackupWorker @AssistedInject constructor(
             kv.putString(KEY_LAST_OUTCOME, "LOW_BATTERY")
             return Result.success()
         }
-        if (long) runCatching { setForeground(getForegroundInfo()) }
-        val slice = if (long) 50L * 60 * 1000 else 8L * 60 * 1000
+        // Android may refuse a long job from the background; then it must stay inside the short limit.
+        val longOk = long && runCatching { setForeground(getForegroundInfo()) }.isSuccess
+        val slice = if (longOk) 50L * 60 * 1000 else 8L * 60 * 1000
         val end = System.currentTimeMillis() + slice
         val outcome = runner.run(end)
+        if (outcome == RunOutcome.BUSY) {
+            if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia()
+            return Result.success()
+        }
         kv.putString(KEY_LAST_OUTCOME, outcome.name)
         if (outcome == RunOutcome.LOGGED_OUT) tellLoggedOut()
         // Telegram did not open in time: try again soon, a few times, then leave it to the next regular run.
@@ -67,21 +72,27 @@ class BackupWorker @AssistedInject constructor(
         kv.putLong(KEY_CONNECT_TRIES, tries)
         // WhatsApp's photos, videos and voice go up with the phone's own files, not only at night.
         var waLeft = false
+        var waLater = false
         if (outcome != RunOutcome.LOGGED_OUT && outcome != RunOutcome.CONNECTING && outcome != RunOutcome.NO_PERMISSION && kv.getLong(Scheduler.KEY_WA_MEDIA) != 0L) {
             val metered = device.onMeteredNetwork()
             if (!metered || budget.mobileOn()) {
                 for (app in WaApp.entries) {
-                    if (wa.phone(app).isNullOrBlank()) continue
-                    val root = WaLayout.findRoot(app, device.storage) ?: continue
-                    runCatching {
-                        wa.uploadMedia(app, root, allow = { if (metered) budget.allows(it) else true }, used = { budget.record(it, metered) }, deadline = end) { _, _ -> }
+                    for (root in WaLayout.mediaRoots(app, device.storage)) {
+                        try {
+                            wa.uploadMedia(app, root, allow = { if (metered) budget.allows(it) else true }, used = { budget.record(it, metered) }, deadline = end) { _, _ -> }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            waLater = true
+                        }
+                        if (System.currentTimeMillis() > end && wa.pendingMedia(app, root).isNotEmpty()) waLeft = true
                     }
-                    if (System.currentTimeMillis() > end && wa.pendingMedia(app, root).isNotEmpty()) waLeft = true
                 }
             }
         }
         if (tags.contains(Scheduler.TAG_MEDIA_TRIGGER)) scheduler.watchNewMedia() // trigger must be set again after each run
         if (outcome == RunOutcome.MORE || waLeft || tries in 1L..5L) scheduler.continueSoon(long)
+        else if (waLater || outcome == RunOutcome.FLOOD_WAIT || outcome == RunOutcome.RETRY_LATER) scheduler.continueSoon(long, 20 * 60)
         return Result.success()
     }
 

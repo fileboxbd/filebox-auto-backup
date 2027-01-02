@@ -219,6 +219,22 @@ class WaRepo @Inject constructor(
         return WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
     }
 
+    /** Once: media sent by older versions is added to the list people see. */
+    private suspend fun repairMediaList(reg: JSONObject, chatId: Long, dev: String) {
+        if (kv.getLong("wa_list_repaired_v1") != null) return
+        for (k in reg.keys()) {
+            val p = k.split("|")
+            if (p.size < 4) continue
+            val o = reg.getJSONObject(k)
+            val m = ids(o.optJSONArray("m"))
+            list.recordIfMissing(
+                shop.fileboxbd.autobackup.core.caption.Caption("wa_media", dev, "${p[0]}/${p[1]}", p[2].toLongOrNull() ?: 0, p[3].toLongOrNull() ?: 0, o.optString("h"), 1, maxOf(1, m.size)),
+                chatId, m,
+            )
+        }
+        kv.putLong("wa_list_repaired_v1", 1)
+    }
+
     /** Uploads WhatsApp media that is not up yet, folder structure kept (section 8.5). */
     suspend fun uploadMedia(
         app: WaApp,
@@ -233,20 +249,30 @@ class WaRepo @Inject constructor(
             val dev = deviceId()
             val reg = readMap("media.json")
             val todo = WaLayout.mediaFiles(root).filter { !reg.has(mediaKey(app, it)) }
+            repairMediaList(reg, chatId, dev)
             for ((i, f) in todo.withIndex()) {
                 if (System.currentTimeMillis() > deadline) break
                 onStatus("মিডিয়া তোলা হচ্ছে ${i + 1}/${todo.size}", null)
                 val file = File(root, f.rel)
                 if (!file.exists()) continue
                 if (!allow(file.length())) continue // over today's mobile data limit
-                val r = uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId) { p ->
+                // One bad file must not stop the ones after it; it stays in the list for next time.
+                val r = try { uploader.upload(FileSource(file), "${app.pkg}/${f.rel}", "wa_media", dev, chatId) { p ->
                     if (p is shop.fileboxbd.autobackup.telegram.TransferProgress.Sending && p.total > 0) {
                         shop.fileboxbd.autobackup.engine.Progress.show(
                             shop.fileboxbd.autobackup.engine.LiveTransfer(file.name, file.length(), p.done.toFloat() / p.total, file.path, "wa_media"),
                         )
                     }
+                } } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: shop.fileboxbd.autobackup.telegram.TdException) {
+                    if (e.code == 401 || e.retryAfter != null) throw e
+                    continue
+                } catch (e: Exception) {
+                    continue
+                } finally {
+                    shop.fileboxbd.autobackup.engine.Progress.show(null)
                 }
-                shop.fileboxbd.autobackup.engine.Progress.show(null)
                 used(file.length())
                 if (!r.verified) continue
                 runCatching {
