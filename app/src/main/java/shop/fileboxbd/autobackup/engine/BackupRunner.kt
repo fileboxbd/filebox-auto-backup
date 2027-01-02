@@ -125,8 +125,8 @@ class BackupRunner @Inject constructor(
         when {
             skippedForBudget -> RunOutcome.BUDGET_USED
             skippedForWifi -> RunOutcome.WAIT_WIFI
-            // The queue is read 500 at a time: if more wait, the next slice goes on at once.
-            queue.size >= QUEUE && files.pending(System.currentTimeMillis(), 1).isNotEmpty() -> RunOutcome.MORE
+            // Something became ready while this ran (a new photo, "send now"): go on at once.
+            files.pending(System.currentTimeMillis(), 1).isNotEmpty() -> RunOutcome.MORE
             files.waitingRetry() > 0 -> RunOutcome.RETRY_LATER
             else -> RunOutcome.DONE
         }
@@ -217,7 +217,8 @@ class BackupRunner @Inject constructor(
         const val KEY_FIRST_DONE = "first_full_backup_done"
         const val KEY_LAST_RUN = "last_backup_run"
         private const val MAX_ATTEMPTS = 5
-        private const val QUEUE = 500
+        /** Large, so that videos waiting for Wi-Fi never hide the photos behind them. */
+        private const val QUEUE = 50_000
         private const val KEY_REPAIRED = "list_repaired_v1"
     }
 }
