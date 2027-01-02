@@ -51,6 +51,9 @@ object BanglaFormat {
     }
 
     /** "রাত", "সকাল" and so on. */
+    /** "রাত ১০টা" for 22. */
+    fun clock(h: Int): String = hour(h) + " " + digits(((h + 11) % 12 + 1).toString()) + "টা"
+
     fun hour(h: Int): String = when (h) {
         in 4..5 -> "ভোর"
         in 6..11 -> "সকাল"

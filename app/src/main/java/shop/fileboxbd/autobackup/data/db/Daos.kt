@@ -69,6 +69,10 @@ interface FileDao {
     @Query("SELECT * FROM local_file WHERE id = :id")
     suspend fun get(id: Long): LocalFile?
 
+    /** A file already in Telegram, by its full path, if it did not change since. */
+    @Query("SELECT * FROM local_file WHERE rel_path = :path AND size = :size AND mtime = :mtime AND state = 'VERIFIED' AND sha256 IS NOT NULL LIMIT 1")
+    suspend fun uploadedAt(path: String, size: Long, mtime: Long): LocalFile?
+
     /** Files waiting to go up, oldest first. Retry waits are skipped until their time. */
     @Query(
         "SELECT local_file.* FROM local_file JOIN source_folder ON source_folder.id = local_file.folder_id " +

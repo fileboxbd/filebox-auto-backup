@@ -86,7 +86,11 @@ android {
     }
 
     packaging {
-        jniLibs { useLegacyPackaging = false } // keeps .so files uncompressed and 16 KB aligned
+        jniLibs {
+            useLegacyPackaging = false // keeps .so files uncompressed and 16 KB aligned
+            // TDLib is built for ARM only. Other libraries' x86 files would make an x86 device start without it.
+            excludes += setOf("lib/x86/**", "lib/x86_64/**", "**/x86/*.so", "**/x86_64/*.so")
+        }
     }
 }
 

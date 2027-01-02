@@ -36,7 +36,9 @@ class Hands(private val name: String) {
     }
 
     private fun sel(t: String): List<BySelector> = listOf(By.text(t), By.desc(t), By.textStartsWith(t), By.textContains(t), By.descContains(t))
-    fun find(t: String): UiObject2? { d.findObject(By.text("Wait"))?.click(); return look(t) }
+    fun find(t: String): UiObject2? { fresh(); d.findObject(By.text("Wait"))?.click(); return look(t) }
+    /** Compose pages change without telling the test tool, so its old picture of the page is thrown away first. */
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) ins.uiAutomation.clearCache() }
     private fun look(t: String): UiObject2? = sel(t).firstNotNullOfOrNull { d.findObject(it) }
 
     fun see(t: String, seconds: Int = 15): Boolean {
@@ -66,7 +68,7 @@ class Hands(private val name: String) {
 
     /** The menu at the bottom. */
     fun tab(t: String) {
-        here()
+        here(); fresh()
         val o = d.findObjects(By.text(t)).maxByOrNull { it.visibleBounds.centerY() }
         if (o == null) miss("tab $t") else o.click()
         Thread.sleep(900)

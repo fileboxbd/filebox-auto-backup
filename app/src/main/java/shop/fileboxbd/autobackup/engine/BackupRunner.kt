@@ -85,6 +85,13 @@ class BackupRunner @Inject constructor(
         val byId = folders.all().associateBy { it.id }
         val storage = Environment.getExternalStorageDirectory()
         repairList(byId, storage, chatId, dev)
+        // A folder that was just given a place in Telegram: what went up before moves there too.
+        for (f in byId.values.filter { it.kind == "custom" && it.dest.isNotEmpty() }) {
+            val key = "placed_${f.id}"
+            if (kv.getString(key) == f.dest) continue
+            files.inFolder(f.id).filter { it.state == FileState.VERIFIED }.forEach { x -> x.sha256?.let { index.place(it, relOf(File(f.path, x.relPath), storage), f.dest) } }
+            kv.putString(key, f.dest)
+        }
         val start = System.currentTimeMillis()
         // A folder with its own time waits for it; one that wants the charger waits for that.
         val ready = byId.values.filter { Schedules.due(it.schedule, it.lastRun, it.catchUp, start) && (!it.charging || device.charging()) }.map { it.id }.toSet()

@@ -190,6 +190,7 @@ class RestoreViewModel @Inject constructor(
     }
 
     fun chatsAreBack() {
+        android.util.Log.i("FileBoxRestore", "person says the chats are back")
         viewModelScope.launch { to(RestoreStep.MEDIA); run() }
     }
 

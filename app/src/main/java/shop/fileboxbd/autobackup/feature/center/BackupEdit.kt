@@ -263,7 +263,7 @@ private fun ScheduleScreen(vm: BackupEditViewModel, onDone: () -> Unit) {
             Title("কয়টায়")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SquareButton(FbIcons.Minus, "এক ঘণ্টা আগে", c.soft) { hour = (hour + 23) % 24 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { T(BanglaFormat.hour(hour), 26, Bold) }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { T(BanglaFormat.clock(hour), 26, Bold) }
                 SquareButton(FbIcons.Plus, "এক ঘণ্টা পরে", c.soft) { hour = (hour + 1) % 24 }
             }
         }
@@ -272,7 +272,7 @@ private fun ScheduleScreen(vm: BackupEditViewModel, onDone: () -> Unit) {
             Title("পরের ব্যাকআপগুলো")
             if (days.isEmpty()) Muted("অন্তত একটা দিন বাছুন।")
             else Schedules.next(Schedules.Weekly(days, hour), System.currentTimeMillis(), 3).forEach {
-                Row { Body(BanglaFormat.date(it), Modifier.weight(1f)); T(BanglaFormat.hour(hour), 15, color = c.textMuted) }
+                Row { Body(BanglaFormat.date(it), Modifier.weight(1f)); T(BanglaFormat.clock(hour), 15, color = c.textMuted) }
             }
             Muted("Android কয়েক মিনিট আগে-পরে চালাতে পারে।")
         }

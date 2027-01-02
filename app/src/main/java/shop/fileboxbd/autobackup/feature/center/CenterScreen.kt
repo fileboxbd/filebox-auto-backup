@@ -75,7 +75,7 @@ fun whenText(s: String): String = when (s) {
     "hourly" -> "প্রতি ঘণ্টায়"
     "daily" -> "প্রতিদিন একবার"
     else -> Schedules.weekly(s)?.let { w ->
-        val t = BanglaFormat.hour(w.hour)
+        val t = BanglaFormat.clock(w.hour)
         when (w.days.size) {
             7 -> "প্রতিদিন $t"
             1 -> "প্রতি ${Schedules.DAY_LONG[w.days.first()]} $t"

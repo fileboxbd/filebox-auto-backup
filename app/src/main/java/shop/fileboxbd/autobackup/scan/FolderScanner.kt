@@ -24,6 +24,7 @@ class FolderScanner @Inject constructor(
     private val folders: FolderDao,
     private val files: FileDao,
     private val kv: shop.fileboxbd.autobackup.core.kv.KeyValueStore,
+    private val remote: shop.fileboxbd.autobackup.data.db.RemoteDao,
 ) {
     /** The defaults of screen 08: camera, WhatsApp chat, WhatsApp media, screenshots and documents ticked. */
     /**
@@ -85,6 +86,7 @@ class FolderScanner @Inject constructor(
                         seen += rel
                         val old = known[rel]
                         when {
+                            old == null && known(folder, rel, f, now) -> Unit
                             old == null -> {
                                 files.insert(LocalFile(folderId = folder.id, relPath = rel, size = f.length(), mtime = f.lastModified(), sha256 = null, state = FileState.FOUND, lastSeen = now))
                                 found++
@@ -104,6 +106,14 @@ class FolderScanner @Inject constructor(
         }
         found
     } }
+
+    /** A folder that just got its own backup: files that went up earlier as part of the gallery or documents stay "up". */
+    private suspend fun known(folder: SourceFolder, rel: String, f: File, now: Long): Boolean {
+        val twin = files.uploadedAt(f.absolutePath.removePrefix("/"), f.length(), f.lastModified()) ?: return false
+        val id = files.insert(LocalFile(folderId = folder.id, relPath = rel, size = twin.size, mtime = twin.mtime, sha256 = twin.sha256, state = FileState.VERIFIED, lastSeen = now))
+        if (id > 0) remote.insertAll(remote.ofFile(twin.id).map { it.copy(id = 0, fileId = id) })
+        return id > 0
+    }
 
     /**
      * Photos, videos and sound, and documents, from two places together: the phone's media list, which can be
